@@ -7,6 +7,12 @@ import { translate, type Locale } from '../../i18n/translations'
 
 export const copy = (locale: Locale, en: string, vi: string) => translate(locale, en, vi)
 export const money = (amount: number) => `₫${amount}M`
+export const historicalRevenueData = {
+ Yesterday: { labels: ['Breakfast','Lunch','Afternoon','Dinner'], actual: [3.8,8.4,4.9,10.2], predicted: [4.5,7.3,5.8,8.9], accuracy: '86.7%' },
+ 'Last Week': { labels: ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'], actual: [10.2,11.4,11.8,12.6,14.3,16.1,13.4], predicted: [11.5,10.2,13.1,11.4,15.6,14.2,14.8], accuracy: '87.9%' },
+ 'Last Month': { labels: ['Week 1','Week 2','Week 3','Week 4'], actual: [72,78,81,86], predicted: [65,86,74,96], accuracy: '85.6%' },
+} as const
+export type HistoricalWindow = keyof typeof historicalRevenueData
 
 export function ScreenFrame({ locale, children }: { locale: Locale; title: string; subtitle: string; children: React.ReactNode }) {
   return <View className="operly-page" style={styles.page}><View style={[styles.live, { alignSelf: 'flex-end', marginBottom: 14 }]}><View style={styles.dot}/><Text style={styles.liveText}>{copy(locale, 'LIVE DATA', 'DỮ LIỆU TRỰC TIẾP')}</Text></View>{children}</View>
@@ -14,9 +20,9 @@ export function ScreenFrame({ locale, children }: { locale: Locale; title: strin
 export function Panel({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
   return <View style={styles.panel}><View style={styles.panelHead}><View><Text style={styles.panelTitle}>{title}</Text>{description ? <Text style={styles.panelDescription}>{description}</Text> : null}</View></View>{children}</View>
 }
-export function Tag({ children, tone = 'orange' }: { children: React.ReactNode; tone?: 'orange' | 'green' | 'red' | 'gray' | 'blue' | 'black' }) {
+export function Tag({ children, tone = 'orange', style }: { children: React.ReactNode; tone?: 'orange' | 'green' | 'red' | 'gray' | 'blue' | 'black'; style?: any }) {
   const palette = { orange: ['#FFF2E8', '#E96500'], green: ['#EAF8EF', '#21834A'], red: ['#FFF0F0', '#C94343'], gray: ['#F1F2F4', '#6F7681'], blue: ['#EEF5FF', '#4777C5'], black: ['#17181C', '#FFFFFF'] }[tone]
-  return <View style={[styles.tag, { backgroundColor: palette[0] }]}><Text style={[styles.tagText, { color: palette[1] }]}>{children}</Text></View>
+  return <View style={[styles.tag, { backgroundColor: palette[0] }, style]}><Text style={[styles.tagText, { color: palette[1] }]}>{children}</Text></View>
 }
 export function Stat({ label, value, detail, tone = 'orange', style, valueStyle, detailStyle }: { label: string; value: string; detail?: string; tone?: 'orange' | 'green' | 'red'; style?: any; valueStyle?: any; detailStyle?: any }) {
   const [hovered, setHovered] = useState(false)

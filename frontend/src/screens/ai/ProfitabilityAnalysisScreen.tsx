@@ -520,7 +520,7 @@ export function ProfitabilityAnalysisScreen({ locale }: { locale: Locale }) {
                       </View>
 
                       <View style={{ flex: 1.2, alignItems: 'center' }}>
-                        <Tag tone={rank.tone}>{locale === 'VI' ? rank.vi : rank.en}</Tag>
+                        <Tag tone={rank.tone} style={{ alignSelf: 'center' }}>{locale === 'VI' ? rank.vi : rank.en}</Tag>
                         {row.missingIngredients.length > 0 ? (
                           <Text numberOfLines={1} style={[styles.muted, { marginTop: 3, textAlign: 'center' }]}>
                             {row.missingIngredients.slice(0, 2).join(', ')}
