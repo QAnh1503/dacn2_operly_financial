@@ -1,0 +1,9 @@
+**/node_modules/
+**/.env
+**/.env.*
+**/dist/
+**/build/
+**/.expo/
+**/logs
+*.log
+.vscode/
