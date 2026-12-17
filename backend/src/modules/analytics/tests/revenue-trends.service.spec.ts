@@ -25,6 +25,7 @@ describe('RevenueAnalyticsService – Revenue Trends', () => {
   let prismaMock: {
     bill: { findMany: ReturnType<typeof vi.fn> };
     payment: { findMany: ReturnType<typeof vi.fn> };
+    refundRequest: { findMany: ReturnType<typeof vi.fn> };
     refund: { findMany: ReturnType<typeof vi.fn> };
     order: { findMany: ReturnType<typeof vi.fn> };
   };
@@ -44,6 +45,7 @@ describe('RevenueAnalyticsService – Revenue Trends', () => {
     prismaMock = {
       bill: { findMany: vi.fn() },
       payment: { findMany: vi.fn() },
+      refundRequest: { findMany: vi.fn().mockResolvedValue([]) },
       refund: { findMany: vi.fn() },
       order: { findMany: vi.fn() },
     };

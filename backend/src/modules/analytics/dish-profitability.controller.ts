@@ -13,6 +13,8 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard.js';
+import { RequirePermissions } from '../../auth/decorators/permissions.decorator.js';
+import { PermissionGuard } from '../../auth/guards/permission.guard.js';
 import { RolesGuard } from '../../auth/guards/roles.guard.js';
 import { Roles } from '../../auth/decorators/roles.decorator.js';
 import { RoleName } from '../../generated/prisma/enums.js';
@@ -22,7 +24,8 @@ import { DishProfitabilityResponseDto } from './dto/dish-profitability.dto.js';
 
 @ApiTags('AI Analytics & Insights')
 @ApiBearerAuth('JWT-auth')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, PermissionGuard)
+@RequirePermissions('REPORT_VIEW')
 @Controller('api/v1/analytics/dish-profitability')
 export class DishProfitabilityController {
   constructor(
@@ -30,11 +33,11 @@ export class DishProfitabilityController {
   ) {}
 
   @Get()
-  @Roles(RoleName.ADMIN, RoleName.MANAGER)
+  @Roles(RoleName.MANAGER)
   @ApiOperation({
     summary: 'Get dish profitability metrics using BOM-based costing with Latest Purchase Price (LPP)',
     description:
-      'Dynamically calculates unit cost, total BOM COGS, gross profit, and margin for each dish based on recipes and latest inventory purchase prices. Requires ADMIN or MANAGER role.',
+      'Dynamically calculates unit cost, total BOM COGS, gross profit, and margin for each dish based on recipes and latest inventory purchase prices. Requires MANAGER role.',
   })
   @ApiResponse({
     status: 200,
@@ -51,7 +54,7 @@ export class DishProfitabilityController {
   })
   @ApiResponse({
     status: 403,
-    description: 'Forbidden - insufficient permissions (requires ADMIN or MANAGER)',
+    description: 'Forbidden - insufficient permissions (requires MANAGER)',
   })
   @UsePipes(new ValidationPipe({ transform: true, whitelist: true }))
   async getDishProfitability(

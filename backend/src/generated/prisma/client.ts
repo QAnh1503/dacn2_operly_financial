@@ -147,6 +147,11 @@ export type Payment = Prisma.PaymentModel
  */
 export type Refund = Prisma.RefundModel
 /**
+ * Model RefundRequest
+ * 
+ */
+export type RefundRequest = Prisma.RefundRequestModel
+/**
  * Model Shift
  * 
  */
@@ -156,6 +161,11 @@ export type Shift = Prisma.ShiftModel
  * 
  */
 export type ShiftAssignment = Prisma.ShiftAssignmentModel
+/**
+ * Model TableWaiterAssignment
+ * 
+ */
+export type TableWaiterAssignment = Prisma.TableWaiterAssignmentModel
 /**
  * Model Attendance
  * 

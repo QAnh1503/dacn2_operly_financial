@@ -39,6 +39,7 @@ export type OrderMinAggregateOutputType = {
   orderCode: string | null
   sessionId: string | null
   waiterId: string | null
+  customerId: string | null
   status: $Enums.OrderStatus | null
   totalAmount: runtime.Decimal | null
   createdAt: Date | null
@@ -50,6 +51,7 @@ export type OrderMaxAggregateOutputType = {
   orderCode: string | null
   sessionId: string | null
   waiterId: string | null
+  customerId: string | null
   status: $Enums.OrderStatus | null
   totalAmount: runtime.Decimal | null
   createdAt: Date | null
@@ -61,6 +63,7 @@ export type OrderCountAggregateOutputType = {
   orderCode: number
   sessionId: number
   waiterId: number
+  customerId: number
   status: number
   totalAmount: number
   createdAt: number
@@ -82,6 +85,7 @@ export type OrderMinAggregateInputType = {
   orderCode?: true
   sessionId?: true
   waiterId?: true
+  customerId?: true
   status?: true
   totalAmount?: true
   createdAt?: true
@@ -93,6 +97,7 @@ export type OrderMaxAggregateInputType = {
   orderCode?: true
   sessionId?: true
   waiterId?: true
+  customerId?: true
   status?: true
   totalAmount?: true
   createdAt?: true
@@ -104,6 +109,7 @@ export type OrderCountAggregateInputType = {
   orderCode?: true
   sessionId?: true
   waiterId?: true
+  customerId?: true
   status?: true
   totalAmount?: true
   createdAt?: true
@@ -202,6 +208,7 @@ export type OrderGroupByOutputType = {
   orderCode: string
   sessionId: string
   waiterId: string | null
+  customerId: string | null
   status: $Enums.OrderStatus
   totalAmount: runtime.Decimal
   createdAt: Date
@@ -236,12 +243,14 @@ export type OrderWhereInput = {
   orderCode?: Prisma.StringFilter<"Order"> | string
   sessionId?: Prisma.UuidFilter<"Order"> | string
   waiterId?: Prisma.UuidNullableFilter<"Order"> | string | null
+  customerId?: Prisma.UuidNullableFilter<"Order"> | string | null
   status?: Prisma.EnumOrderStatusFilter<"Order"> | $Enums.OrderStatus
   totalAmount?: Prisma.DecimalFilter<"Order"> | runtime.Decimal | runtime.DecimalJsLike | number | string
   createdAt?: Prisma.DateTimeFilter<"Order"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"Order"> | Date | string
   session?: Prisma.XOR<Prisma.DiningSessionScalarRelationFilter, Prisma.DiningSessionWhereInput>
   waiter?: Prisma.XOR<Prisma.UserNullableScalarRelationFilter, Prisma.UserWhereInput> | null
+  customer?: Prisma.XOR<Prisma.UserNullableScalarRelationFilter, Prisma.UserWhereInput> | null
   orderItems?: Prisma.OrderItemListRelationFilter
 }
 
@@ -250,12 +259,14 @@ export type OrderOrderByWithRelationInput = {
   orderCode?: Prisma.SortOrder
   sessionId?: Prisma.SortOrder
   waiterId?: Prisma.SortOrderInput | Prisma.SortOrder
+  customerId?: Prisma.SortOrderInput | Prisma.SortOrder
   status?: Prisma.SortOrder
   totalAmount?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
   session?: Prisma.DiningSessionOrderByWithRelationInput
   waiter?: Prisma.UserOrderByWithRelationInput
+  customer?: Prisma.UserOrderByWithRelationInput
   orderItems?: Prisma.OrderItemOrderByRelationAggregateInput
 }
 
@@ -267,12 +278,14 @@ export type OrderWhereUniqueInput = Prisma.AtLeast<{
   NOT?: Prisma.OrderWhereInput | Prisma.OrderWhereInput[]
   sessionId?: Prisma.UuidFilter<"Order"> | string
   waiterId?: Prisma.UuidNullableFilter<"Order"> | string | null
+  customerId?: Prisma.UuidNullableFilter<"Order"> | string | null
   status?: Prisma.EnumOrderStatusFilter<"Order"> | $Enums.OrderStatus
   totalAmount?: Prisma.DecimalFilter<"Order"> | runtime.Decimal | runtime.DecimalJsLike | number | string
   createdAt?: Prisma.DateTimeFilter<"Order"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"Order"> | Date | string
   session?: Prisma.XOR<Prisma.DiningSessionScalarRelationFilter, Prisma.DiningSessionWhereInput>
   waiter?: Prisma.XOR<Prisma.UserNullableScalarRelationFilter, Prisma.UserWhereInput> | null
+  customer?: Prisma.XOR<Prisma.UserNullableScalarRelationFilter, Prisma.UserWhereInput> | null
   orderItems?: Prisma.OrderItemListRelationFilter
 }, "id" | "orderCode">
 
@@ -281,6 +294,7 @@ export type OrderOrderByWithAggregationInput = {
   orderCode?: Prisma.SortOrder
   sessionId?: Prisma.SortOrder
   waiterId?: Prisma.SortOrderInput | Prisma.SortOrder
+  customerId?: Prisma.SortOrderInput | Prisma.SortOrder
   status?: Prisma.SortOrder
   totalAmount?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
@@ -300,6 +314,7 @@ export type OrderScalarWhereWithAggregatesInput = {
   orderCode?: Prisma.StringWithAggregatesFilter<"Order"> | string
   sessionId?: Prisma.UuidWithAggregatesFilter<"Order"> | string
   waiterId?: Prisma.UuidNullableWithAggregatesFilter<"Order"> | string | null
+  customerId?: Prisma.UuidNullableWithAggregatesFilter<"Order"> | string | null
   status?: Prisma.EnumOrderStatusWithAggregatesFilter<"Order"> | $Enums.OrderStatus
   totalAmount?: Prisma.DecimalWithAggregatesFilter<"Order"> | runtime.Decimal | runtime.DecimalJsLike | number | string
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"Order"> | Date | string
@@ -315,6 +330,7 @@ export type OrderCreateInput = {
   updatedAt?: Date | string
   session: Prisma.DiningSessionCreateNestedOneWithoutOrdersInput
   waiter?: Prisma.UserCreateNestedOneWithoutOrdersInput
+  customer?: Prisma.UserCreateNestedOneWithoutCustomerOrdersInput
   orderItems?: Prisma.OrderItemCreateNestedManyWithoutOrderInput
 }
 
@@ -323,6 +339,7 @@ export type OrderUncheckedCreateInput = {
   orderCode: string
   sessionId: string
   waiterId?: string | null
+  customerId?: string | null
   status?: $Enums.OrderStatus
   totalAmount?: runtime.Decimal | runtime.DecimalJsLike | number | string
   createdAt?: Date | string
@@ -339,6 +356,7 @@ export type OrderUpdateInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   session?: Prisma.DiningSessionUpdateOneRequiredWithoutOrdersNestedInput
   waiter?: Prisma.UserUpdateOneWithoutOrdersNestedInput
+  customer?: Prisma.UserUpdateOneWithoutCustomerOrdersNestedInput
   orderItems?: Prisma.OrderItemUpdateManyWithoutOrderNestedInput
 }
 
@@ -347,6 +365,7 @@ export type OrderUncheckedUpdateInput = {
   orderCode?: Prisma.StringFieldUpdateOperationsInput | string
   sessionId?: Prisma.StringFieldUpdateOperationsInput | string
   waiterId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  customerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   status?: Prisma.EnumOrderStatusFieldUpdateOperationsInput | $Enums.OrderStatus
   totalAmount?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -359,6 +378,7 @@ export type OrderCreateManyInput = {
   orderCode: string
   sessionId: string
   waiterId?: string | null
+  customerId?: string | null
   status?: $Enums.OrderStatus
   totalAmount?: runtime.Decimal | runtime.DecimalJsLike | number | string
   createdAt?: Date | string
@@ -379,6 +399,7 @@ export type OrderUncheckedUpdateManyInput = {
   orderCode?: Prisma.StringFieldUpdateOperationsInput | string
   sessionId?: Prisma.StringFieldUpdateOperationsInput | string
   waiterId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  customerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   status?: Prisma.EnumOrderStatusFieldUpdateOperationsInput | $Enums.OrderStatus
   totalAmount?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -400,6 +421,7 @@ export type OrderCountOrderByAggregateInput = {
   orderCode?: Prisma.SortOrder
   sessionId?: Prisma.SortOrder
   waiterId?: Prisma.SortOrder
+  customerId?: Prisma.SortOrder
   status?: Prisma.SortOrder
   totalAmount?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
@@ -415,6 +437,7 @@ export type OrderMaxOrderByAggregateInput = {
   orderCode?: Prisma.SortOrder
   sessionId?: Prisma.SortOrder
   waiterId?: Prisma.SortOrder
+  customerId?: Prisma.SortOrder
   status?: Prisma.SortOrder
   totalAmount?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
@@ -426,6 +449,7 @@ export type OrderMinOrderByAggregateInput = {
   orderCode?: Prisma.SortOrder
   sessionId?: Prisma.SortOrder
   waiterId?: Prisma.SortOrder
+  customerId?: Prisma.SortOrder
   status?: Prisma.SortOrder
   totalAmount?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
@@ -448,10 +472,24 @@ export type OrderCreateNestedManyWithoutWaiterInput = {
   connect?: Prisma.OrderWhereUniqueInput | Prisma.OrderWhereUniqueInput[]
 }
 
+export type OrderCreateNestedManyWithoutCustomerInput = {
+  create?: Prisma.XOR<Prisma.OrderCreateWithoutCustomerInput, Prisma.OrderUncheckedCreateWithoutCustomerInput> | Prisma.OrderCreateWithoutCustomerInput[] | Prisma.OrderUncheckedCreateWithoutCustomerInput[]
+  connectOrCreate?: Prisma.OrderCreateOrConnectWithoutCustomerInput | Prisma.OrderCreateOrConnectWithoutCustomerInput[]
+  createMany?: Prisma.OrderCreateManyCustomerInputEnvelope
+  connect?: Prisma.OrderWhereUniqueInput | Prisma.OrderWhereUniqueInput[]
+}
+
 export type OrderUncheckedCreateNestedManyWithoutWaiterInput = {
   create?: Prisma.XOR<Prisma.OrderCreateWithoutWaiterInput, Prisma.OrderUncheckedCreateWithoutWaiterInput> | Prisma.OrderCreateWithoutWaiterInput[] | Prisma.OrderUncheckedCreateWithoutWaiterInput[]
   connectOrCreate?: Prisma.OrderCreateOrConnectWithoutWaiterInput | Prisma.OrderCreateOrConnectWithoutWaiterInput[]
   createMany?: Prisma.OrderCreateManyWaiterInputEnvelope
+  connect?: Prisma.OrderWhereUniqueInput | Prisma.OrderWhereUniqueInput[]
+}
+
+export type OrderUncheckedCreateNestedManyWithoutCustomerInput = {
+  create?: Prisma.XOR<Prisma.OrderCreateWithoutCustomerInput, Prisma.OrderUncheckedCreateWithoutCustomerInput> | Prisma.OrderCreateWithoutCustomerInput[] | Prisma.OrderUncheckedCreateWithoutCustomerInput[]
+  connectOrCreate?: Prisma.OrderCreateOrConnectWithoutCustomerInput | Prisma.OrderCreateOrConnectWithoutCustomerInput[]
+  createMany?: Prisma.OrderCreateManyCustomerInputEnvelope
   connect?: Prisma.OrderWhereUniqueInput | Prisma.OrderWhereUniqueInput[]
 }
 
@@ -469,6 +507,20 @@ export type OrderUpdateManyWithoutWaiterNestedInput = {
   deleteMany?: Prisma.OrderScalarWhereInput | Prisma.OrderScalarWhereInput[]
 }
 
+export type OrderUpdateManyWithoutCustomerNestedInput = {
+  create?: Prisma.XOR<Prisma.OrderCreateWithoutCustomerInput, Prisma.OrderUncheckedCreateWithoutCustomerInput> | Prisma.OrderCreateWithoutCustomerInput[] | Prisma.OrderUncheckedCreateWithoutCustomerInput[]
+  connectOrCreate?: Prisma.OrderCreateOrConnectWithoutCustomerInput | Prisma.OrderCreateOrConnectWithoutCustomerInput[]
+  upsert?: Prisma.OrderUpsertWithWhereUniqueWithoutCustomerInput | Prisma.OrderUpsertWithWhereUniqueWithoutCustomerInput[]
+  createMany?: Prisma.OrderCreateManyCustomerInputEnvelope
+  set?: Prisma.OrderWhereUniqueInput | Prisma.OrderWhereUniqueInput[]
+  disconnect?: Prisma.OrderWhereUniqueInput | Prisma.OrderWhereUniqueInput[]
+  delete?: Prisma.OrderWhereUniqueInput | Prisma.OrderWhereUniqueInput[]
+  connect?: Prisma.OrderWhereUniqueInput | Prisma.OrderWhereUniqueInput[]
+  update?: Prisma.OrderUpdateWithWhereUniqueWithoutCustomerInput | Prisma.OrderUpdateWithWhereUniqueWithoutCustomerInput[]
+  updateMany?: Prisma.OrderUpdateManyWithWhereWithoutCustomerInput | Prisma.OrderUpdateManyWithWhereWithoutCustomerInput[]
+  deleteMany?: Prisma.OrderScalarWhereInput | Prisma.OrderScalarWhereInput[]
+}
+
 export type OrderUncheckedUpdateManyWithoutWaiterNestedInput = {
   create?: Prisma.XOR<Prisma.OrderCreateWithoutWaiterInput, Prisma.OrderUncheckedCreateWithoutWaiterInput> | Prisma.OrderCreateWithoutWaiterInput[] | Prisma.OrderUncheckedCreateWithoutWaiterInput[]
   connectOrCreate?: Prisma.OrderCreateOrConnectWithoutWaiterInput | Prisma.OrderCreateOrConnectWithoutWaiterInput[]
@@ -480,6 +532,20 @@ export type OrderUncheckedUpdateManyWithoutWaiterNestedInput = {
   connect?: Prisma.OrderWhereUniqueInput | Prisma.OrderWhereUniqueInput[]
   update?: Prisma.OrderUpdateWithWhereUniqueWithoutWaiterInput | Prisma.OrderUpdateWithWhereUniqueWithoutWaiterInput[]
   updateMany?: Prisma.OrderUpdateManyWithWhereWithoutWaiterInput | Prisma.OrderUpdateManyWithWhereWithoutWaiterInput[]
+  deleteMany?: Prisma.OrderScalarWhereInput | Prisma.OrderScalarWhereInput[]
+}
+
+export type OrderUncheckedUpdateManyWithoutCustomerNestedInput = {
+  create?: Prisma.XOR<Prisma.OrderCreateWithoutCustomerInput, Prisma.OrderUncheckedCreateWithoutCustomerInput> | Prisma.OrderCreateWithoutCustomerInput[] | Prisma.OrderUncheckedCreateWithoutCustomerInput[]
+  connectOrCreate?: Prisma.OrderCreateOrConnectWithoutCustomerInput | Prisma.OrderCreateOrConnectWithoutCustomerInput[]
+  upsert?: Prisma.OrderUpsertWithWhereUniqueWithoutCustomerInput | Prisma.OrderUpsertWithWhereUniqueWithoutCustomerInput[]
+  createMany?: Prisma.OrderCreateManyCustomerInputEnvelope
+  set?: Prisma.OrderWhereUniqueInput | Prisma.OrderWhereUniqueInput[]
+  disconnect?: Prisma.OrderWhereUniqueInput | Prisma.OrderWhereUniqueInput[]
+  delete?: Prisma.OrderWhereUniqueInput | Prisma.OrderWhereUniqueInput[]
+  connect?: Prisma.OrderWhereUniqueInput | Prisma.OrderWhereUniqueInput[]
+  update?: Prisma.OrderUpdateWithWhereUniqueWithoutCustomerInput | Prisma.OrderUpdateWithWhereUniqueWithoutCustomerInput[]
+  updateMany?: Prisma.OrderUpdateManyWithWhereWithoutCustomerInput | Prisma.OrderUpdateManyWithWhereWithoutCustomerInput[]
   deleteMany?: Prisma.OrderScalarWhereInput | Prisma.OrderScalarWhereInput[]
 }
 
@@ -551,6 +617,7 @@ export type OrderCreateWithoutWaiterInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   session: Prisma.DiningSessionCreateNestedOneWithoutOrdersInput
+  customer?: Prisma.UserCreateNestedOneWithoutCustomerOrdersInput
   orderItems?: Prisma.OrderItemCreateNestedManyWithoutOrderInput
 }
 
@@ -558,6 +625,7 @@ export type OrderUncheckedCreateWithoutWaiterInput = {
   id?: string
   orderCode: string
   sessionId: string
+  customerId?: string | null
   status?: $Enums.OrderStatus
   totalAmount?: runtime.Decimal | runtime.DecimalJsLike | number | string
   createdAt?: Date | string
@@ -572,6 +640,40 @@ export type OrderCreateOrConnectWithoutWaiterInput = {
 
 export type OrderCreateManyWaiterInputEnvelope = {
   data: Prisma.OrderCreateManyWaiterInput | Prisma.OrderCreateManyWaiterInput[]
+  skipDuplicates?: boolean
+}
+
+export type OrderCreateWithoutCustomerInput = {
+  id?: string
+  orderCode: string
+  status?: $Enums.OrderStatus
+  totalAmount?: runtime.Decimal | runtime.DecimalJsLike | number | string
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  session: Prisma.DiningSessionCreateNestedOneWithoutOrdersInput
+  waiter?: Prisma.UserCreateNestedOneWithoutOrdersInput
+  orderItems?: Prisma.OrderItemCreateNestedManyWithoutOrderInput
+}
+
+export type OrderUncheckedCreateWithoutCustomerInput = {
+  id?: string
+  orderCode: string
+  sessionId: string
+  waiterId?: string | null
+  status?: $Enums.OrderStatus
+  totalAmount?: runtime.Decimal | runtime.DecimalJsLike | number | string
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  orderItems?: Prisma.OrderItemUncheckedCreateNestedManyWithoutOrderInput
+}
+
+export type OrderCreateOrConnectWithoutCustomerInput = {
+  where: Prisma.OrderWhereUniqueInput
+  create: Prisma.XOR<Prisma.OrderCreateWithoutCustomerInput, Prisma.OrderUncheckedCreateWithoutCustomerInput>
+}
+
+export type OrderCreateManyCustomerInputEnvelope = {
+  data: Prisma.OrderCreateManyCustomerInput | Prisma.OrderCreateManyCustomerInput[]
   skipDuplicates?: boolean
 }
 
@@ -599,10 +701,27 @@ export type OrderScalarWhereInput = {
   orderCode?: Prisma.StringFilter<"Order"> | string
   sessionId?: Prisma.UuidFilter<"Order"> | string
   waiterId?: Prisma.UuidNullableFilter<"Order"> | string | null
+  customerId?: Prisma.UuidNullableFilter<"Order"> | string | null
   status?: Prisma.EnumOrderStatusFilter<"Order"> | $Enums.OrderStatus
   totalAmount?: Prisma.DecimalFilter<"Order"> | runtime.Decimal | runtime.DecimalJsLike | number | string
   createdAt?: Prisma.DateTimeFilter<"Order"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"Order"> | Date | string
+}
+
+export type OrderUpsertWithWhereUniqueWithoutCustomerInput = {
+  where: Prisma.OrderWhereUniqueInput
+  update: Prisma.XOR<Prisma.OrderUpdateWithoutCustomerInput, Prisma.OrderUncheckedUpdateWithoutCustomerInput>
+  create: Prisma.XOR<Prisma.OrderCreateWithoutCustomerInput, Prisma.OrderUncheckedCreateWithoutCustomerInput>
+}
+
+export type OrderUpdateWithWhereUniqueWithoutCustomerInput = {
+  where: Prisma.OrderWhereUniqueInput
+  data: Prisma.XOR<Prisma.OrderUpdateWithoutCustomerInput, Prisma.OrderUncheckedUpdateWithoutCustomerInput>
+}
+
+export type OrderUpdateManyWithWhereWithoutCustomerInput = {
+  where: Prisma.OrderScalarWhereInput
+  data: Prisma.XOR<Prisma.OrderUpdateManyMutationInput, Prisma.OrderUncheckedUpdateManyWithoutCustomerInput>
 }
 
 export type OrderCreateWithoutSessionInput = {
@@ -613,6 +732,7 @@ export type OrderCreateWithoutSessionInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   waiter?: Prisma.UserCreateNestedOneWithoutOrdersInput
+  customer?: Prisma.UserCreateNestedOneWithoutCustomerOrdersInput
   orderItems?: Prisma.OrderItemCreateNestedManyWithoutOrderInput
 }
 
@@ -620,6 +740,7 @@ export type OrderUncheckedCreateWithoutSessionInput = {
   id?: string
   orderCode: string
   waiterId?: string | null
+  customerId?: string | null
   status?: $Enums.OrderStatus
   totalAmount?: runtime.Decimal | runtime.DecimalJsLike | number | string
   createdAt?: Date | string
@@ -662,6 +783,7 @@ export type OrderCreateWithoutOrderItemsInput = {
   updatedAt?: Date | string
   session: Prisma.DiningSessionCreateNestedOneWithoutOrdersInput
   waiter?: Prisma.UserCreateNestedOneWithoutOrdersInput
+  customer?: Prisma.UserCreateNestedOneWithoutCustomerOrdersInput
 }
 
 export type OrderUncheckedCreateWithoutOrderItemsInput = {
@@ -669,6 +791,7 @@ export type OrderUncheckedCreateWithoutOrderItemsInput = {
   orderCode: string
   sessionId: string
   waiterId?: string | null
+  customerId?: string | null
   status?: $Enums.OrderStatus
   totalAmount?: runtime.Decimal | runtime.DecimalJsLike | number | string
   createdAt?: Date | string
@@ -700,6 +823,7 @@ export type OrderUpdateWithoutOrderItemsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   session?: Prisma.DiningSessionUpdateOneRequiredWithoutOrdersNestedInput
   waiter?: Prisma.UserUpdateOneWithoutOrdersNestedInput
+  customer?: Prisma.UserUpdateOneWithoutCustomerOrdersNestedInput
 }
 
 export type OrderUncheckedUpdateWithoutOrderItemsInput = {
@@ -707,6 +831,7 @@ export type OrderUncheckedUpdateWithoutOrderItemsInput = {
   orderCode?: Prisma.StringFieldUpdateOperationsInput | string
   sessionId?: Prisma.StringFieldUpdateOperationsInput | string
   waiterId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  customerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   status?: Prisma.EnumOrderStatusFieldUpdateOperationsInput | $Enums.OrderStatus
   totalAmount?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -717,6 +842,18 @@ export type OrderCreateManyWaiterInput = {
   id?: string
   orderCode: string
   sessionId: string
+  customerId?: string | null
+  status?: $Enums.OrderStatus
+  totalAmount?: runtime.Decimal | runtime.DecimalJsLike | number | string
+  createdAt?: Date | string
+  updatedAt?: Date | string
+}
+
+export type OrderCreateManyCustomerInput = {
+  id?: string
+  orderCode: string
+  sessionId: string
+  waiterId?: string | null
   status?: $Enums.OrderStatus
   totalAmount?: runtime.Decimal | runtime.DecimalJsLike | number | string
   createdAt?: Date | string
@@ -731,6 +868,7 @@ export type OrderUpdateWithoutWaiterInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   session?: Prisma.DiningSessionUpdateOneRequiredWithoutOrdersNestedInput
+  customer?: Prisma.UserUpdateOneWithoutCustomerOrdersNestedInput
   orderItems?: Prisma.OrderItemUpdateManyWithoutOrderNestedInput
 }
 
@@ -738,6 +876,7 @@ export type OrderUncheckedUpdateWithoutWaiterInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   orderCode?: Prisma.StringFieldUpdateOperationsInput | string
   sessionId?: Prisma.StringFieldUpdateOperationsInput | string
+  customerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   status?: Prisma.EnumOrderStatusFieldUpdateOperationsInput | $Enums.OrderStatus
   totalAmount?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -749,6 +888,42 @@ export type OrderUncheckedUpdateManyWithoutWaiterInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   orderCode?: Prisma.StringFieldUpdateOperationsInput | string
   sessionId?: Prisma.StringFieldUpdateOperationsInput | string
+  customerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  status?: Prisma.EnumOrderStatusFieldUpdateOperationsInput | $Enums.OrderStatus
+  totalAmount?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+}
+
+export type OrderUpdateWithoutCustomerInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  orderCode?: Prisma.StringFieldUpdateOperationsInput | string
+  status?: Prisma.EnumOrderStatusFieldUpdateOperationsInput | $Enums.OrderStatus
+  totalAmount?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  session?: Prisma.DiningSessionUpdateOneRequiredWithoutOrdersNestedInput
+  waiter?: Prisma.UserUpdateOneWithoutOrdersNestedInput
+  orderItems?: Prisma.OrderItemUpdateManyWithoutOrderNestedInput
+}
+
+export type OrderUncheckedUpdateWithoutCustomerInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  orderCode?: Prisma.StringFieldUpdateOperationsInput | string
+  sessionId?: Prisma.StringFieldUpdateOperationsInput | string
+  waiterId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  status?: Prisma.EnumOrderStatusFieldUpdateOperationsInput | $Enums.OrderStatus
+  totalAmount?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  orderItems?: Prisma.OrderItemUncheckedUpdateManyWithoutOrderNestedInput
+}
+
+export type OrderUncheckedUpdateManyWithoutCustomerInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  orderCode?: Prisma.StringFieldUpdateOperationsInput | string
+  sessionId?: Prisma.StringFieldUpdateOperationsInput | string
+  waiterId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   status?: Prisma.EnumOrderStatusFieldUpdateOperationsInput | $Enums.OrderStatus
   totalAmount?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -759,6 +934,7 @@ export type OrderCreateManySessionInput = {
   id?: string
   orderCode: string
   waiterId?: string | null
+  customerId?: string | null
   status?: $Enums.OrderStatus
   totalAmount?: runtime.Decimal | runtime.DecimalJsLike | number | string
   createdAt?: Date | string
@@ -773,6 +949,7 @@ export type OrderUpdateWithoutSessionInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   waiter?: Prisma.UserUpdateOneWithoutOrdersNestedInput
+  customer?: Prisma.UserUpdateOneWithoutCustomerOrdersNestedInput
   orderItems?: Prisma.OrderItemUpdateManyWithoutOrderNestedInput
 }
 
@@ -780,6 +957,7 @@ export type OrderUncheckedUpdateWithoutSessionInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   orderCode?: Prisma.StringFieldUpdateOperationsInput | string
   waiterId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  customerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   status?: Prisma.EnumOrderStatusFieldUpdateOperationsInput | $Enums.OrderStatus
   totalAmount?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -791,6 +969,7 @@ export type OrderUncheckedUpdateManyWithoutSessionInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   orderCode?: Prisma.StringFieldUpdateOperationsInput | string
   waiterId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  customerId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   status?: Prisma.EnumOrderStatusFieldUpdateOperationsInput | $Enums.OrderStatus
   totalAmount?: Prisma.DecimalFieldUpdateOperationsInput | runtime.Decimal | runtime.DecimalJsLike | number | string
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -833,12 +1012,14 @@ export type OrderSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = 
   orderCode?: boolean
   sessionId?: boolean
   waiterId?: boolean
+  customerId?: boolean
   status?: boolean
   totalAmount?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   session?: boolean | Prisma.DiningSessionDefaultArgs<ExtArgs>
   waiter?: boolean | Prisma.Order$waiterArgs<ExtArgs>
+  customer?: boolean | Prisma.Order$customerArgs<ExtArgs>
   orderItems?: boolean | Prisma.Order$orderItemsArgs<ExtArgs>
   _count?: boolean | Prisma.OrderCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["order"]>
@@ -848,12 +1029,14 @@ export type OrderSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensi
   orderCode?: boolean
   sessionId?: boolean
   waiterId?: boolean
+  customerId?: boolean
   status?: boolean
   totalAmount?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   session?: boolean | Prisma.DiningSessionDefaultArgs<ExtArgs>
   waiter?: boolean | Prisma.Order$waiterArgs<ExtArgs>
+  customer?: boolean | Prisma.Order$customerArgs<ExtArgs>
 }, ExtArgs["result"]["order"]>
 
 export type OrderSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
@@ -861,12 +1044,14 @@ export type OrderSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensi
   orderCode?: boolean
   sessionId?: boolean
   waiterId?: boolean
+  customerId?: boolean
   status?: boolean
   totalAmount?: boolean
   createdAt?: boolean
   updatedAt?: boolean
   session?: boolean | Prisma.DiningSessionDefaultArgs<ExtArgs>
   waiter?: boolean | Prisma.Order$waiterArgs<ExtArgs>
+  customer?: boolean | Prisma.Order$customerArgs<ExtArgs>
 }, ExtArgs["result"]["order"]>
 
 export type OrderSelectScalar = {
@@ -874,26 +1059,30 @@ export type OrderSelectScalar = {
   orderCode?: boolean
   sessionId?: boolean
   waiterId?: boolean
+  customerId?: boolean
   status?: boolean
   totalAmount?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }
 
-export type OrderOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "orderCode" | "sessionId" | "waiterId" | "status" | "totalAmount" | "createdAt" | "updatedAt", ExtArgs["result"]["order"]>
+export type OrderOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "orderCode" | "sessionId" | "waiterId" | "customerId" | "status" | "totalAmount" | "createdAt" | "updatedAt", ExtArgs["result"]["order"]>
 export type OrderInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   session?: boolean | Prisma.DiningSessionDefaultArgs<ExtArgs>
   waiter?: boolean | Prisma.Order$waiterArgs<ExtArgs>
+  customer?: boolean | Prisma.Order$customerArgs<ExtArgs>
   orderItems?: boolean | Prisma.Order$orderItemsArgs<ExtArgs>
   _count?: boolean | Prisma.OrderCountOutputTypeDefaultArgs<ExtArgs>
 }
 export type OrderIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   session?: boolean | Prisma.DiningSessionDefaultArgs<ExtArgs>
   waiter?: boolean | Prisma.Order$waiterArgs<ExtArgs>
+  customer?: boolean | Prisma.Order$customerArgs<ExtArgs>
 }
 export type OrderIncludeUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   session?: boolean | Prisma.DiningSessionDefaultArgs<ExtArgs>
   waiter?: boolean | Prisma.Order$waiterArgs<ExtArgs>
+  customer?: boolean | Prisma.Order$customerArgs<ExtArgs>
 }
 
 export type $OrderPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
@@ -901,6 +1090,7 @@ export type $OrderPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs 
   objects: {
     session: Prisma.$DiningSessionPayload<ExtArgs>
     waiter: Prisma.$UserPayload<ExtArgs> | null
+    customer: Prisma.$UserPayload<ExtArgs> | null
     orderItems: Prisma.$OrderItemPayload<ExtArgs>[]
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
@@ -908,6 +1098,7 @@ export type $OrderPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs 
     orderCode: string
     sessionId: string
     waiterId: string | null
+    customerId: string | null
     status: $Enums.OrderStatus
     totalAmount: runtime.Decimal
     createdAt: Date
@@ -1308,6 +1499,7 @@ export interface Prisma__OrderClient<T, Null = never, ExtArgs extends runtime.Ty
   readonly [Symbol.toStringTag]: "PrismaPromise"
   session<T extends Prisma.DiningSessionDefaultArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.DiningSessionDefaultArgs<ExtArgs>>): Prisma.Prisma__DiningSessionClient<runtime.Types.Result.GetResult<Prisma.$DiningSessionPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
   waiter<T extends Prisma.Order$waiterArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Order$waiterArgs<ExtArgs>>): Prisma.Prisma__UserClient<runtime.Types.Result.GetResult<Prisma.$UserPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
+  customer<T extends Prisma.Order$customerArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Order$customerArgs<ExtArgs>>): Prisma.Prisma__UserClient<runtime.Types.Result.GetResult<Prisma.$UserPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
   orderItems<T extends Prisma.Order$orderItemsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Order$orderItemsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$OrderItemPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
@@ -1342,6 +1534,7 @@ export interface OrderFieldRefs {
   readonly orderCode: Prisma.FieldRef<"Order", 'String'>
   readonly sessionId: Prisma.FieldRef<"Order", 'String'>
   readonly waiterId: Prisma.FieldRef<"Order", 'String'>
+  readonly customerId: Prisma.FieldRef<"Order", 'String'>
   readonly status: Prisma.FieldRef<"Order", 'OrderStatus'>
   readonly totalAmount: Prisma.FieldRef<"Order", 'Decimal'>
   readonly createdAt: Prisma.FieldRef<"Order", 'DateTime'>
@@ -1750,6 +1943,25 @@ export type OrderDeleteManyArgs<ExtArgs extends runtime.Types.Extensions.Interna
  * Order.waiter
  */
 export type Order$waiterArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the User
+   */
+  select?: Prisma.UserSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the User
+   */
+  omit?: Prisma.UserOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.UserInclude<ExtArgs> | null
+  where?: Prisma.UserWhereInput
+}
+
+/**
+ * Order.customer
+ */
+export type Order$customerArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   /**
    * Select specific fields to fetch from the User
    */

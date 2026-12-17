@@ -38,6 +38,13 @@ describe('AuthService', () => {
     );
   });
 
+  it('never advertises stale operational grants in an Admin profile', async () => {
+    prismaMock.user.findUnique.mockResolvedValue({ isActive: true, role: { name: RoleName.ADMIN,
+      rolePermissions: ['ADMIN_USER_MANAGE','BILL_VIEW','REFUND_APPROVE','REFUND_EXECUTE','REPORT_VIEW']
+        .map(code => ({ permission: { code } })) } });
+    expect((await service.getProfile('admin')).permissions).toEqual(['ADMIN_USER_MANAGE']);
+  });
+
   it('throws BadRequestException when neither email nor phone is provided', async () => {
     await expect(service.login({ password: 'Password123@' })).rejects.toThrow(
       BadRequestException,
@@ -86,5 +93,38 @@ describe('AuthService', () => {
     expect(result.refreshToken).toBeTruthy();
     expect(result.user.role).toBe(RoleName.MANAGER);
     expect(prismaMock.refreshToken.create).toHaveBeenCalledOnce();
+  });
+
+  it('does not issue a second token pair after losing a concurrent refresh', async () => {
+    prismaMock.refreshToken.findFirst.mockResolvedValue({
+      id: 'previous', user: { id: 'customer', isActive: true, role: { name: RoleName.CUSTOMER } },
+    });
+    prismaMock.refreshToken.updateMany.mockResolvedValue({ count: 0 });
+    Object.assign(prismaMock, { $transaction: (work: (tx: typeof prismaMock) => unknown) => work(prismaMock) });
+    await expect(service.refresh('already-consumed')).rejects.toThrow(UnauthorizedException);
+    expect(prismaMock.refreshToken.updateMany).toHaveBeenCalledWith({
+      where: { id: 'previous', revokedAt: null, expiresAt: { gt: expect.any(Date) } },
+      data: { revokedAt: expect.any(Date) },
+    });
+    expect(prismaMock.refreshToken.create).not.toHaveBeenCalled();
+    expect(jwtServiceMock.signAsync).not.toHaveBeenCalled();
+  });
+});
+
+describe('customer registration', () => {
+  const dto = { phone: '0123456789', fullName: 'Fixture', password: 'only-a-fixture', role: 'ADMIN' };
+  it('persists only a customer and an actor audit, never credentials in the response', async () => {
+    const tx = { user: { create: vi.fn().mockResolvedValue({ id: 'new' }) }, auditLog: { create: vi.fn() } };
+    const service = new AuthService({ $transaction: (fn: any) => fn(tx) } as any, {} as JwtService);
+    expect(await service.register(dto)).toEqual({ id: 'new' });
+    const data = tx.user.create.mock.calls[0][0].data;
+    expect(data.role.connect.name).toBe('CUSTOMER');
+    expect(await bcrypt.compare(dto.password, data.passwordHash)).toBe(true);
+    expect(tx.auditLog.create).toHaveBeenCalledWith({ data: { userId: 'new', entityId: 'new', entityName: 'users', action: 'CUSTOMER_REGISTERED' } });
+  });
+
+  it('rejects bcrypt byte truncation before writing', async () => {
+    const service = new AuthService({} as PrismaService, {} as JwtService);
+    await expect(service.register({ ...dto, password: 'đ'.repeat(37) })).rejects.toThrow(BadRequestException);
   });
 });

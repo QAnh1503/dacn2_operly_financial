@@ -24,6 +24,7 @@ function matchesCreatedAtRange(
 }
 
 describe('RevenueAnalyticsService Cross-Endpoint & Timezone Consistency (Batch 1)', () => {
+  const findExecutions = vi.fn();
   let service: RevenueAnalyticsService;
   let dataset: {
     bills: Array<{
@@ -172,6 +173,7 @@ describe('RevenueAnalyticsService Cross-Endpoint & Timezone Consistency (Batch 1
           dataset.payments.filter((p) => matchesCreatedAtRange(p.createdAt, args?.where)),
         ),
       },
+      refundRequest: { findMany: findExecutions.mockReset().mockResolvedValue([]) },
       refund: {
         findMany: vi.fn(async (args?: { where?: { createdAt?: { gte?: Date; lt?: Date } } }) =>
           dataset.refunds.filter((r) => matchesCreatedAtRange(r.createdAt, args?.where)),
@@ -185,6 +187,28 @@ describe('RevenueAnalyticsService Cross-Endpoint & Timezone Consistency (Batch 1
     };
 
     service = new RevenueAnalyticsService(prismaMock as unknown as PrismaService);
+  });
+
+  it('adds execution once in its own period across all reports, never on approval', async () => {
+    const executedAt = new Date('2026-10-09T12:00:00Z');
+    const returned = { status: 'EXECUTED', executionReference: 'confirmed', amount: D(5000), executedAt };
+    const receipt = { paymentMethod: 'CASH', amountPaid: D(10000), changeAmount: D(0),
+      refunds: [] as { amount: Prisma.Decimal }[], refundRequests: [returned], status: 'SUCCESS' };
+    findExecutions.mockImplementation(({ where }) => {
+      expect(where.status).toBe('EXECUTED');
+      const range = where.OR[0].executedAt;
+      return executedAt >= range.gte && executedAt < range.lt ? [{ ...returned, payment: receipt }] : [];
+    });
+    const query = { startDate:'2026-10-01',endDate:'2026-10-31',timezone:'Asia/Ho_Chi_Minh' };
+    const overview = await service.getRevenueOverview(query);
+    const trends = await service.getRevenueTrends({ ...query, interval: 'day' });
+    const breakdown = await service.getRevenueSalesBreakdown({ ...query, limit: 10 });
+    expect(overview.collected.netCollectedRevenue).toBe(355000);
+    expect(trends.summary.totalRefundsIssued).toBe(125000);
+    expect(trends.data.find(b=>b.bucket==='2026-10-09')?.refundsIssued).toBe(5000);
+    expect(breakdown.paymentMethods.totalNetCollected).toBe(355000);
+    receipt.refunds.push({ amount: D(5000) });
+    await expect(service.getRevenueOverview(query)).rejects.toThrow('Inconsistent');
   });
 
   it('produces identical collected, refund, and net collected totals across Overview, Trends, and Sales Breakdown', async () => {

@@ -2,10 +2,17 @@ import { Module } from '@nestjs/common';
 import { AppController } from './app.controller.js';
 import { AuthModule } from './auth/auth.module.js';
 import { AnalyticsModule } from './modules/analytics/analytics.module.js';
+import { CatalogModule } from './modules/catalog/catalog.module.js';
+import { OperationsModule } from './modules/operations/operations.module.js';
+import { WorkflowsModule } from './modules/workflows/workflows.module.js';
+import { InventoryModule } from './modules/inventory/inventory.module.js';
+import { FinanceModule } from './modules/finance/finance.module.js';
+import { AttendanceModule } from './modules/attendance/attendance.module.js';
+import { AdminModule } from './modules/admin/admin.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 
 @Module({
-  imports: [PrismaModule, AuthModule, AnalyticsModule],
+  imports: [PrismaModule, AuthModule, AnalyticsModule, CatalogModule, OperationsModule, WorkflowsModule, InventoryModule, FinanceModule, AttendanceModule, AdminModule],
   controllers: [AppController],
 })
 export class AppModule {}

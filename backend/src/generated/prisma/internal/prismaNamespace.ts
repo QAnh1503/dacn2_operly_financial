@@ -418,8 +418,10 @@ export const ModelName = {
   Bill: 'Bill',
   Payment: 'Payment',
   Refund: 'Refund',
+  RefundRequest: 'RefundRequest',
   Shift: 'Shift',
   ShiftAssignment: 'ShiftAssignment',
+  TableWaiterAssignment: 'TableWaiterAssignment',
   Attendance: 'Attendance',
   LeaveRequest: 'LeaveRequest',
   AuditLog: 'AuditLog',
@@ -442,7 +444,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "role" | "permission" | "rolePermission" | "user" | "refreshToken" | "table" | "category" | "menuItem" | "reservation" | "diningSession" | "order" | "orderItem" | "inventoryItem" | "recipe" | "stockReceipt" | "stockReceiptDetail" | "stockMovement" | "promotion" | "bill" | "payment" | "refund" | "shift" | "shiftAssignment" | "attendance" | "leaveRequest" | "auditLog" | "dishProfitability" | "aiForecast" | "aiRecommendation" | "aiAnomaly"
+    modelProps: "role" | "permission" | "rolePermission" | "user" | "refreshToken" | "table" | "category" | "menuItem" | "reservation" | "diningSession" | "order" | "orderItem" | "inventoryItem" | "recipe" | "stockReceipt" | "stockReceiptDetail" | "stockMovement" | "promotion" | "bill" | "payment" | "refund" | "refundRequest" | "shift" | "shiftAssignment" | "tableWaiterAssignment" | "attendance" | "leaveRequest" | "auditLog" | "dishProfitability" | "aiForecast" | "aiRecommendation" | "aiAnomaly"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -2000,6 +2002,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    RefundRequest: {
+      payload: Prisma.$RefundRequestPayload<ExtArgs>
+      fields: Prisma.RefundRequestFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.RefundRequestFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$RefundRequestPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.RefundRequestFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$RefundRequestPayload>
+        }
+        findFirst: {
+          args: Prisma.RefundRequestFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$RefundRequestPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.RefundRequestFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$RefundRequestPayload>
+        }
+        findMany: {
+          args: Prisma.RefundRequestFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$RefundRequestPayload>[]
+        }
+        create: {
+          args: Prisma.RefundRequestCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$RefundRequestPayload>
+        }
+        createMany: {
+          args: Prisma.RefundRequestCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.RefundRequestCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$RefundRequestPayload>[]
+        }
+        delete: {
+          args: Prisma.RefundRequestDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$RefundRequestPayload>
+        }
+        update: {
+          args: Prisma.RefundRequestUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$RefundRequestPayload>
+        }
+        deleteMany: {
+          args: Prisma.RefundRequestDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.RefundRequestUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.RefundRequestUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$RefundRequestPayload>[]
+        }
+        upsert: {
+          args: Prisma.RefundRequestUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$RefundRequestPayload>
+        }
+        aggregate: {
+          args: Prisma.RefundRequestAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateRefundRequest>
+        }
+        groupBy: {
+          args: Prisma.RefundRequestGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.RefundRequestGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.RefundRequestCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.RefundRequestCountAggregateOutputType> | number
+        }
+      }
+    }
     Shift: {
       payload: Prisma.$ShiftPayload<ExtArgs>
       fields: Prisma.ShiftFieldRefs
@@ -2145,6 +2221,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         count: {
           args: Prisma.ShiftAssignmentCountArgs<ExtArgs>
           result: runtime.Types.Utils.Optional<Prisma.ShiftAssignmentCountAggregateOutputType> | number
+        }
+      }
+    }
+    TableWaiterAssignment: {
+      payload: Prisma.$TableWaiterAssignmentPayload<ExtArgs>
+      fields: Prisma.TableWaiterAssignmentFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.TableWaiterAssignmentFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TableWaiterAssignmentPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.TableWaiterAssignmentFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TableWaiterAssignmentPayload>
+        }
+        findFirst: {
+          args: Prisma.TableWaiterAssignmentFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TableWaiterAssignmentPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.TableWaiterAssignmentFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TableWaiterAssignmentPayload>
+        }
+        findMany: {
+          args: Prisma.TableWaiterAssignmentFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TableWaiterAssignmentPayload>[]
+        }
+        create: {
+          args: Prisma.TableWaiterAssignmentCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TableWaiterAssignmentPayload>
+        }
+        createMany: {
+          args: Prisma.TableWaiterAssignmentCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.TableWaiterAssignmentCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TableWaiterAssignmentPayload>[]
+        }
+        delete: {
+          args: Prisma.TableWaiterAssignmentDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TableWaiterAssignmentPayload>
+        }
+        update: {
+          args: Prisma.TableWaiterAssignmentUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TableWaiterAssignmentPayload>
+        }
+        deleteMany: {
+          args: Prisma.TableWaiterAssignmentDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.TableWaiterAssignmentUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.TableWaiterAssignmentUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TableWaiterAssignmentPayload>[]
+        }
+        upsert: {
+          args: Prisma.TableWaiterAssignmentUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$TableWaiterAssignmentPayload>
+        }
+        aggregate: {
+          args: Prisma.TableWaiterAssignmentAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateTableWaiterAssignment>
+        }
+        groupBy: {
+          args: Prisma.TableWaiterAssignmentGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.TableWaiterAssignmentGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.TableWaiterAssignmentCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.TableWaiterAssignmentCountAggregateOutputType> | number
         }
       }
     }
@@ -2849,6 +2999,7 @@ export const OrderScalarFieldEnum = {
   orderCode: 'orderCode',
   sessionId: 'sessionId',
   waiterId: 'waiterId',
+  customerId: 'customerId',
   status: 'status',
   totalAmount: 'totalAmount',
   createdAt: 'createdAt',
@@ -2979,6 +3130,9 @@ export const PaymentScalarFieldEnum = {
   amountPaid: 'amountPaid',
   changeAmount: 'changeAmount',
   transactionCode: 'transactionCode',
+  transferVerifiedById: 'transferVerifiedById',
+  transferVerifiedAt: 'transferVerifiedAt',
+  transferVerificationNote: 'transferVerificationNote',
   status: 'status',
   createdAt: 'createdAt'
 } as const
@@ -2996,6 +3150,26 @@ export const RefundScalarFieldEnum = {
 } as const
 
 export type RefundScalarFieldEnum = (typeof RefundScalarFieldEnum)[keyof typeof RefundScalarFieldEnum]
+
+
+export const RefundRequestScalarFieldEnum = {
+  id: 'id',
+  paymentId: 'paymentId',
+  requesterId: 'requesterId',
+  reviewerId: 'reviewerId',
+  executorId: 'executorId',
+  amount: 'amount',
+  reason: 'reason',
+  status: 'status',
+  reviewNote: 'reviewNote',
+  executionReference: 'executionReference',
+  requestedAt: 'requestedAt',
+  reviewedAt: 'reviewedAt',
+  executedAt: 'executedAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type RefundRequestScalarFieldEnum = (typeof RefundRequestScalarFieldEnum)[keyof typeof RefundRequestScalarFieldEnum]
 
 
 export const ShiftScalarFieldEnum = {
@@ -3019,10 +3193,25 @@ export const ShiftAssignmentScalarFieldEnum = {
 export type ShiftAssignmentScalarFieldEnum = (typeof ShiftAssignmentScalarFieldEnum)[keyof typeof ShiftAssignmentScalarFieldEnum]
 
 
+export const TableWaiterAssignmentScalarFieldEnum = {
+  id: 'id',
+  tableId: 'tableId',
+  waiterId: 'waiterId',
+  assignedById: 'assignedById',
+  endedById: 'endedById',
+  shiftAssignmentId: 'shiftAssignmentId',
+  assignedAt: 'assignedAt',
+  endedAt: 'endedAt'
+} as const
+
+export type TableWaiterAssignmentScalarFieldEnum = (typeof TableWaiterAssignmentScalarFieldEnum)[keyof typeof TableWaiterAssignmentScalarFieldEnum]
+
+
 export const AttendanceScalarFieldEnum = {
   id: 'id',
   userId: 'userId',
   shiftAssignmentId: 'shiftAssignmentId',
+  outOfSchedule: 'outOfSchedule',
   checkInTime: 'checkInTime',
   checkOutTime: 'checkOutTime',
   gpsLatitude: 'gpsLatitude',
@@ -3401,6 +3590,20 @@ export type ListEnumPaymentStatusFieldRefInput<$PrismaModel> = FieldRefInputType
 
 
 /**
+ * Reference to a field of type 'RefundRequestStatus'
+ */
+export type EnumRefundRequestStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'RefundRequestStatus'>
+    
+
+
+/**
+ * Reference to a field of type 'RefundRequestStatus[]'
+ */
+export type ListEnumRefundRequestStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'RefundRequestStatus[]'>
+    
+
+
+/**
  * Reference to a field of type 'AttendanceStatus'
  */
 export type EnumAttendanceStatusFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'AttendanceStatus'>
@@ -3711,8 +3914,10 @@ export type GlobalOmitConfig = {
   bill?: Prisma.BillOmit
   payment?: Prisma.PaymentOmit
   refund?: Prisma.RefundOmit
+  refundRequest?: Prisma.RefundRequestOmit
   shift?: Prisma.ShiftOmit
   shiftAssignment?: Prisma.ShiftAssignmentOmit
+  tableWaiterAssignment?: Prisma.TableWaiterAssignmentOmit
   attendance?: Prisma.AttendanceOmit
   leaveRequest?: Prisma.LeaveRequestOmit
   auditLog?: Prisma.AuditLogOmit

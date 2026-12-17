@@ -7,6 +7,8 @@ import {
 } from '@nestjs/swagger';
 import { Roles } from '../../auth/decorators/roles.decorator.js';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard.js';
+import { RequirePermissions } from '../../auth/decorators/permissions.decorator.js';
+import { PermissionGuard } from '../../auth/guards/permission.guard.js';
 import { RolesGuard } from '../../auth/guards/roles.guard.js';
 import { RoleName } from '../../generated/prisma/enums.js';
 import { AnalyticsFoundationResponseDto } from './dto/analytics-foundation.dto.js';
@@ -20,7 +22,8 @@ import { RevenueAnalyticsService } from './revenue-analytics.service.js';
 
 @ApiTags('AI Analytics & Insights')
 @Controller('api/v1/analytics/revenue')
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, PermissionGuard)
+@RequirePermissions('REPORT_VIEW')
 @ApiBearerAuth('JWT-auth')
 export class RevenueAnalyticsController {
   constructor(
@@ -28,11 +31,11 @@ export class RevenueAnalyticsController {
   ) {}
 
   @Get('foundation-check')
-  @Roles(RoleName.ADMIN, RoleName.MANAGER)
+  @Roles(RoleName.MANAGER)
   @ApiOperation({
     summary: 'Validate date-range parsing and analytics foundation access',
     description:
-      'Parses consumer calendar date boundaries into Asia/Ho_Chi_Minh UTC half-open intervals [startUtc, endExclusiveUtc) and verifies Manager/Admin authorization.',
+      'Parses consumer calendar date boundaries into Asia/Ho_Chi_Minh UTC half-open intervals [startUtc, endExclusiveUtc) and verifies Manager authorization.',
   })
   @ApiResponse({
     status: 200,
@@ -46,7 +49,7 @@ export class RevenueAnalyticsController {
   @ApiResponse({ status: 401, description: 'Missing or invalid Bearer token' })
   @ApiResponse({
     status: 403,
-    description: 'Forbidden - requires ADMIN or MANAGER role',
+    description: 'Forbidden - requires MANAGER role',
   })
   foundationCheck(
     @Query() query: DateRangeQueryDto,
@@ -72,7 +75,7 @@ export class RevenueAnalyticsController {
   }
 
   @Get('overview')
-  @Roles(RoleName.ADMIN, RoleName.MANAGER)
+  @Roles(RoleName.MANAGER)
   @ApiOperation({
     summary: 'Get consolidated Revenue Overview metrics',
     description:
@@ -90,7 +93,7 @@ export class RevenueAnalyticsController {
   @ApiResponse({ status: 401, description: 'Missing or invalid Bearer token' })
   @ApiResponse({
     status: 403,
-    description: 'Forbidden - requires ADMIN or MANAGER role',
+    description: 'Forbidden - requires MANAGER role',
   })
   getRevenueOverview(
     @Query() query: DateRangeQueryDto,
@@ -99,7 +102,7 @@ export class RevenueAnalyticsController {
   }
 
   @Get('trends')
-  @Roles(RoleName.ADMIN, RoleName.MANAGER)
+  @Roles(RoleName.MANAGER)
   @ApiOperation({
     summary: 'Get time-series Revenue Trends',
     description:
@@ -121,7 +124,7 @@ export class RevenueAnalyticsController {
   @ApiResponse({ status: 401, description: 'Missing or invalid Bearer token' })
   @ApiResponse({
     status: 403,
-    description: 'Forbidden - requires ADMIN or MANAGER role',
+    description: 'Forbidden - requires MANAGER role',
   })
   getRevenueTrends(
     @Query() query: RevenueTrendsQueryDto,
@@ -130,7 +133,7 @@ export class RevenueAnalyticsController {
   }
 
   @Get('sales-breakdown')
-  @Roles(RoleName.ADMIN, RoleName.MANAGER)
+  @Roles(RoleName.MANAGER)
   @ApiOperation({
     summary: 'Get Revenue Sales Breakdown by dish, category, and payment method',
     description:
@@ -153,7 +156,7 @@ export class RevenueAnalyticsController {
   @ApiResponse({ status: 401, description: 'Missing or invalid Bearer token' })
   @ApiResponse({
     status: 403,
-    description: 'Forbidden - requires ADMIN or MANAGER role',
+    description: 'Forbidden - requires MANAGER role',
   })
   getRevenueSalesBreakdown(
     @Query() query: SalesBreakdownQueryDto,

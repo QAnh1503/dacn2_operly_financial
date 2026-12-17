@@ -32,6 +32,11 @@ import {
   TableStatus,
 } from '../generated/prisma/enums.js';
 import * as bcrypt from 'bcrypt';
+import { tableSeedArgs } from '../modules/operations/qr-token.js';
+import {
+  buildRolePermissionsMapping,
+  MIGRATION_PERMISSION_DEFINITIONS,
+} from './seed-role-permissions.js';
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) {
@@ -51,7 +56,7 @@ async function seed() {
 
   // 1.1 Roles
   const rolesData: Array<{ name: RoleName; description: string }> = [
-    { name: RoleName.ADMIN, description: 'System Administrator with unrestricted access' },
+    { name: RoleName.ADMIN, description: 'System accounts, access and security administrator' },
     { name: RoleName.MANAGER, description: 'Restaurant Operations, Attendance and Leave Approval Manager' },
     { name: RoleName.CASHIER, description: 'Cashier handling billing, dining sessions checkout and payments' },
     { name: RoleName.CHEF, description: 'Kitchen Head Chef managing orders, prep line and recipes' },
@@ -96,13 +101,10 @@ async function seed() {
     { code: 'BILL_VIEW', name: 'View Bills', description: 'View dining session bills and checkout details' },
     { code: 'BILL_CREATE', name: 'Create Bill', description: 'Generate bills for dining sessions' },
     { code: 'PAYMENT_PROCESS', name: 'Process Payments', description: 'Collect payments via Cash, MoMo, VNPay, Bank' },
-    { code: 'REFUND_PROCESS', name: 'Process Refunds', description: 'Approve and execute payment refunds' },
+    { code: 'REFUND_PROCESS', name: 'Review Refunds', description: 'Review refund request history and status' },
     { code: 'PROMOTION_MANAGE', name: 'Manage Promotions', description: 'Configure discount codes and vouchers' },
     // Attendance & Scheduling
     { code: 'ATTENDANCE_CHECKIN', name: 'Staff Check-In/Out', description: 'Perform GPS/WiFi shift check-in and out' },
-    { code: 'ATTENDANCE_VIEW', name: 'View Attendance', description: 'Monitor daily staff attendance logs' },
-    { code: 'SHIFT_VIEW', name: 'View Shifts', description: 'View scheduled shifts and assignments' },
-    { code: 'SHIFT_MANAGE', name: 'Manage Shifts', description: 'Create and assign staff work shifts' },
     { code: 'LEAVE_REQUEST', name: 'Request Leave', description: 'Submit personal leave requests' },
     { code: 'LEAVE_APPROVE', name: 'Approve Leave', description: 'Review and approve/reject staff leave requests' },
     // Reservations
@@ -112,6 +114,7 @@ async function seed() {
     // Reports & AI
     { code: 'REPORT_VIEW', name: 'View Reports', description: 'Access revenue, cost, and sales performance reports' },
     { code: 'ANALYTICS_VIEW', name: 'View AI Insights', description: 'View dish profitability, forecast, and anomaly alerts' },
+    ...MIGRATION_PERMISSION_DEFINITIONS,
   ];
 
   const permissionMap = new Map<string, string>();
@@ -126,40 +129,22 @@ async function seed() {
   console.log(`   ✓ ${permissionMap.size} Permissions verified/seeded`);
 
   // 1.3 Role-Permission Mapping
-  const rolePermissionsMapping: Record<RoleName, string[]> = {
-    [RoleName.ADMIN]: permissionsData.map((p) => p.code),
-    [RoleName.MANAGER]: [
-      'STAFF_VIEW',
-      'TABLE_VIEW', 'TABLE_MANAGE', 'TABLE_STATUS_UPDATE',
-      'MENU_VIEW', 'MENU_MANAGE',
-      'INVENTORY_VIEW', 'INVENTORY_MANAGE', 'RECIPE_MANAGE',
-      'ORDER_VIEW', 'ORDER_CREATE', 'ORDER_CANCEL',
-      'KITCHEN_VIEW',
-      'BILL_VIEW', 'BILL_CREATE', 'PAYMENT_PROCESS', 'REFUND_PROCESS', 'PROMOTION_MANAGE',
-      'ATTENDANCE_VIEW', 'ATTENDANCE_CHECKIN', 'SHIFT_VIEW', 'LEAVE_REQUEST', 'LEAVE_APPROVE',
-      'RESERVATION_VIEW', 'RESERVATION_MANAGE',
-      'REPORT_VIEW', 'ANALYTICS_VIEW',
-    ],
-    [RoleName.CASHIER]: [
-      'TABLE_VIEW', 'MENU_VIEW', 'ORDER_VIEW',
-      'BILL_VIEW', 'BILL_CREATE', 'PAYMENT_PROCESS',
-      'ATTENDANCE_CHECKIN', 'LEAVE_REQUEST',
-    ],
-    [RoleName.CHEF]: [
-      'MENU_VIEW', 'INVENTORY_VIEW',
-      'ORDER_VIEW', 'KITCHEN_VIEW', 'KITCHEN_MANAGE',
-      'ATTENDANCE_CHECKIN', 'LEAVE_REQUEST',
-    ],
-    [RoleName.WAITER]: [
-      'TABLE_VIEW', 'TABLE_STATUS_UPDATE', 'MENU_VIEW',
-      'ORDER_VIEW', 'ORDER_CREATE', 'KITCHEN_VIEW',
-      'RESERVATION_VIEW', 'RESERVATION_CREATE',
-      'ATTENDANCE_CHECKIN', 'LEAVE_REQUEST',
-    ],
-    [RoleName.CUSTOMER]: [
-      'MENU_VIEW', 'RESERVATION_VIEW', 'RESERVATION_CREATE', 'ORDER_VIEW',
-    ],
-  };
+  const rolePermissionsMapping = buildRolePermissionsMapping(permissionsData.map((p) => p.code));
+
+  // Remove legacy mappings that conflict with service-enforced role policies.
+  // This is seed behavior only; migration/deployment remains a separate operation.
+  const obsoleteRolePermissions: Array<[RoleName, string]> = [
+    [RoleName.ADMIN, 'RESERVATION_CREATE'],
+    [RoleName.WAITER, 'KITCHEN_VIEW'],
+    [RoleName.WAITER, 'RESERVATION_CREATE'],
+  ];
+  for (const [roleName, permissionCode] of obsoleteRolePermissions) {
+    const roleId = roleMap.get(roleName);
+    const permissionId = permissionMap.get(permissionCode);
+    if (roleId && permissionId) {
+      await prisma.rolePermission.deleteMany({ where: { roleId, permissionId } });
+    }
+  }
 
   let totalRolePermissions = 0;
   for (const [roleName, permCodes] of Object.entries(rolePermissionsMapping)) {
@@ -234,30 +219,24 @@ async function seed() {
     floor: number;
     capacity: number;
     status: TableStatus;
-    qrCodeToken: string;
   }> = [
-    { tableNumber: '1', floor: 1, capacity: 2, status: TableStatus.AVAILABLE, qrCodeToken: 'QR-OPERLY-T01' },
-    { tableNumber: '2', floor: 1, capacity: 2, status: TableStatus.AVAILABLE, qrCodeToken: 'QR-OPERLY-T02' },
-    { tableNumber: '3', floor: 1, capacity: 4, status: TableStatus.AVAILABLE, qrCodeToken: 'QR-OPERLY-T03' },
-    { tableNumber: '4', floor: 1, capacity: 4, status: TableStatus.OCCUPIED, qrCodeToken: 'QR-OPERLY-T04' },
-    { tableNumber: '5', floor: 1, capacity: 6, status: TableStatus.RESERVED, qrCodeToken: 'QR-OPERLY-T05' },
-    { tableNumber: '6', floor: 1, capacity: 8, status: TableStatus.AVAILABLE, qrCodeToken: 'QR-OPERLY-T06' },
-    { tableNumber: '7', floor: 2, capacity: 4, status: TableStatus.AVAILABLE, qrCodeToken: 'QR-OPERLY-T07' },
-    { tableNumber: '8', floor: 2, capacity: 4, status: TableStatus.CLEANING, qrCodeToken: 'QR-OPERLY-T08' },
-    { tableNumber: '9', floor: 2, capacity: 10, status: TableStatus.AVAILABLE, qrCodeToken: 'QR-OPERLY-T09' },
-    { tableNumber: '10', floor: 2, capacity: 12, status: TableStatus.AVAILABLE, qrCodeToken: 'QR-OPERLY-T10' },
+    { tableNumber: '1', floor: 1, capacity: 2, status: TableStatus.AVAILABLE },
+    { tableNumber: '2', floor: 1, capacity: 2, status: TableStatus.AVAILABLE },
+    { tableNumber: '3', floor: 1, capacity: 4, status: TableStatus.AVAILABLE },
+    { tableNumber: '4', floor: 1, capacity: 4, status: TableStatus.OCCUPIED },
+    { tableNumber: '5', floor: 1, capacity: 6, status: TableStatus.RESERVED },
+    { tableNumber: '6', floor: 1, capacity: 8, status: TableStatus.AVAILABLE },
+    { tableNumber: '7', floor: 2, capacity: 4, status: TableStatus.AVAILABLE },
+    { tableNumber: '8', floor: 2, capacity: 4, status: TableStatus.CLEANING },
+    { tableNumber: '9', floor: 2, capacity: 10, status: TableStatus.AVAILABLE },
+    { tableNumber: '10', floor: 2, capacity: 12, status: TableStatus.AVAILABLE },
   ];
 
   const tableMap = new Map<string, string>();
   for (const t of tablesData) {
-    const table = await prisma.table.upsert({
-      where: { tableNumber: t.tableNumber },
-      update: {
-        floor: t.floor,
-        capacity: t.capacity,
-        qrCodeToken: t.qrCodeToken,
-      },
-      create: t,
+    const table = await prisma.table.upsert({ ...tableSeedArgs(t), select: { id: true } }).catch(() => {
+      // Prisma diagnostics can contain the create token, including on a failed upsert.
+      throw new Error('Dining table seed upsert failed');
     });
     tableMap.set(t.tableNumber, table.id);
   }
