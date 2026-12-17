@@ -2,29 +2,42 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native'
+import { useQuery } from '@tanstack/react-query'
 import { ChevronRight, X } from 'lucide-react-native'
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
-import { forecastPatternTranslations, menuDishTranslations, type Locale } from '../../../i18n/translations'
-import { menuDishes, forecastQuantity, forecastRevenue, type ForecastHorizon, type MenuDish } from '../../../data/menuForecast'
+import { type Locale } from '../../../i18n/translations'
+import { analyticsService, type DemandForecastItem } from '@/services/modules/analyticsService'
 import { cardShadow, copy, Panel, ScreenFrame, Stat, styles, Tag } from './shared'
 
-const number = (value: number) => value.toLocaleString('en-US')
+type ForecastHorizon = 0 | 1 | 2
+
+const HORIZON_DAYS: Record<ForecastHorizon, number> = {
+  0: 1,  // Daily
+  1: 7,  // Weekly
+  2: 30, // Monthly
+}
+
+const number = (value: number) => Number(value || 0).toLocaleString('en-US', { maximumFractionDigits: 1 })
+const money = (value: number) =>
+  `$${Number(value || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
 function DetailDrawer({
   dish,
-  horizon,
   locale,
   onClose,
 }: {
-  dish: MenuDish
-  horizon: ForecastHorizon
+  dish: DemandForecastItem
   locale: Locale
   onClose: () => void
 }) {
-  const quantity = forecastQuantity(dish, horizon)
-  const history = [0.8, 0.86, 0.87, 1].map((ratio) => Math.round(quantity * ratio))
-  const max = Math.max(...history)
-  const basis = dish.weekOverWeek >= 0 ? `+${dish.weekOverWeek}%` : `${dish.weekOverWeek}%`
+  const h = dish.history30 ?? []
+  const weekBuckets = [
+    h.slice(0, 7).reduce((a, b) => a + b, 0),
+    h.slice(7, 14).reduce((a, b) => a + b, 0),
+    h.slice(14, 21).reduce((a, b) => a + b, 0),
+    h.slice(21, 30).reduce((a, b) => a + b, 0),
+  ]
+  const maxBucket = Math.max(1, ...weekBuckets, dish.totalPredictedDemand)
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
@@ -34,11 +47,11 @@ function DetailDrawer({
           <View style={drawer.header}>
             <View style={{ flex: 1 }}>
               <Text style={drawer.eyebrow}>
-                {dish.sku} · {copy(locale, 'FORECAST DETAIL', 'CHI TIẾT DỰ BÁO')}
+                {dish.category} · {copy(locale, 'XGBOOST FORECAST DETAIL', 'CHI TIẾT DỰ BÁO XGBOOST')}
               </Text>
-              <Text style={drawer.title}>{menuDishTranslations[locale][dish.sku]}</Text>
+              <Text style={drawer.title}>{dish.name}</Text>
               <Text style={drawer.headline}>
-                {copy(locale, 'Forecast', 'Dự báo')}: {number(quantity)} {copy(locale, 'portions', 'phần')}
+                {copy(locale, 'Forecast', 'Dự báo')}: {number(dish.totalPredictedDemand)} {copy(locale, 'portions', 'phần')}
               </Text>
             </View>
             <Pressable accessibilityLabel={copy(locale, 'Close', 'Đóng')} onPress={onClose} style={drawer.close}>
@@ -47,29 +60,19 @@ function DetailDrawer({
           </View>
 
           <Panel
-            title={copy(locale, '4-week historical comparison', 'So sánh dữ liệu 4 tuần')}
-            description={copy(locale, 'Actual sales history compared with the selected forecast.', 'Doanh số thực tế so với dự báo đã chọn.')}
+            title={copy(locale, '30-day historical demand (by week)', 'Lịch sử nhu cầu 30 ngày (theo tuần)')}
+            description={copy(locale, 'Actual units served from PostgreSQL.', 'Số phần thực tế đã phục vụ từ PostgreSQL.')}
           >
-            {history.map((value, index) => (
+            {weekBuckets.map((value, index) => (
               <View key={index} style={drawer.barRow}>
                 <Text style={drawer.barLabel}>
-                  {
-                    [
-                      copy(locale, '3 Weeks Ago', '3 tuần trước'),
-                      copy(locale, '2 Weeks Ago', '2 tuần trước'),
-                      copy(locale, 'Last Week', 'Tuần trước'),
-                      copy(locale, 'Forecast', 'Dự báo'),
-                    ][index]
-                  }
+                  {[copy(locale, 'Week 1', 'Tuần 1'), copy(locale, 'Week 2', 'Tuần 2'), copy(locale, 'Week 3', 'Tuần 3'), copy(locale, 'Week 4', 'Tuần 4')][index]}
                 </Text>
                 <View style={drawer.track}>
                   <View
                     style={[
                       drawer.fill,
-                      {
-                        width: `${Math.max(10, (value / max) * 100)}%` as any,
-                        backgroundColor: index === 3 ? '#FF6B00' : '#CBD2DA',
-                      },
+                      { width: `${Math.max(6, (value / maxBucket) * 100)}%` as any, backgroundColor: '#CBD2DA' },
                     ]}
                   />
                 </View>
@@ -78,26 +81,25 @@ function DetailDrawer({
             ))}
           </Panel>
 
-          <View style={drawer.callout}>
-            <Text style={drawer.calloutTitle}>{copy(locale, 'Forecast rationale', 'Cơ sở dự báo')}</Text>
-            <Text style={drawer.body}>
-              {locale === 'VI'
-                ? `Dự báo đạt ${number(quantity)} phần (${basis} so với tuần trước), nhờ chuỗi tăng trưởng doanh số 3 tuần liên tiếp và nhu cầu cuối tuần cao hơn 28% so với ngày thường.`
-                : `Forecast reaches ${number(quantity)} portions (${basis} vs. last week), driven by a continuous 3-week sales growth streak and recurring weekend peak demand (+28% above weekday average).`}
-            </Text>
-          </View>
-
-          <View style={drawer.prep}>
-            <Text style={drawer.calloutTitle}>{copy(locale, 'Kitchen prep recommendation', 'Đề xuất chuẩn bị bếp')}</Text>
-            <Text style={drawer.body}>
-              {copy(
-                locale,
-                'High stability level (average error ±25 portions). Recommended ingredient prep range:',
-                'Độ ổn định cao (sai số trung bình ±25 phần). Lượng nguyên liệu nên chuẩn bị:',
-              )}{' '}
-              {number(Math.max(0, quantity - 20))} – {number(quantity + 20)} {copy(locale, 'portions', 'phần')}.
-            </Text>
-          </View>
+          <Panel title={copy(locale, 'Daily XGBoost Breakdown', 'Chi tiết dự báo từng ngày')}>
+            {(dish.daily ?? []).slice(0, 14).map((d) => (
+              <View key={d.date} style={drawer.barRow}>
+                <Text style={drawer.barLabel}>{d.date}</Text>
+                <View style={drawer.track}>
+                  <View
+                    style={[
+                      drawer.fill,
+                      {
+                        width: `${Math.max(6, (Number(d.predicted_demand) / Math.max(1, ...dish.daily.map((x) => Number(x.predicted_demand)))) * 100)}%` as any,
+                        backgroundColor: '#FF6B00',
+                      },
+                    ]}
+                  />
+                </View>
+                <Text style={drawer.value}>{number(d.predicted_demand)}</Text>
+              </View>
+            ))}
+          </Panel>
         </ScrollView>
       </View>
     </Modal>
@@ -105,33 +107,102 @@ function DetailDrawer({
 }
 
 export function DemandForecastingScreen({ locale, horizon = 0 }: { locale: Locale; horizon?: ForecastHorizon }) {
-  const [selected, setSelected] = useState<MenuDish | null>(null)
+  const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), [])
+  const [startDate, setStartDate] = useState('2026-01-01')
+  const [draftDate, setDraftDate] = useState('2026-01-01')
+  const [selected, setSelected] = useState<DemandForecastItem | null>(null)
   const [hovered, setHovered] = useState<string | null>(null)
   const compact = useWindowDimensions().width <= 620
-  const totalUnits = useMemo(() => menuDishes.reduce((sum, dish) => sum + forecastQuantity(dish, horizon), 0), [horizon])
-  const totalRevenue = forecastRevenue(horizon)
+
+  const horizonDays = HORIZON_DAYS[horizon] ?? 1
+
+  const demandQuery = useQuery({
+    queryKey: ['ai', 'demand-forecast', startDate, horizonDays],
+    queryFn: () => analyticsService.getDemandForecast(startDate, horizonDays),
+  })
+
+  const items = demandQuery.data?.items ?? []
+  const totalUnits = useMemo(
+    () => items.reduce((sum, item) => sum + Number(item.totalPredictedDemand || 0), 0),
+    [items],
+  )
+  const totalRevenue = useMemo(
+    () => items.reduce((sum, item) => sum + Number(item.expectedRevenue || 0), 0),
+    [items],
+  )
+
+  const periodLabel =
+    horizon === 0
+      ? copy(locale, 'Daily (1 Day)', 'Theo ngày (1 ngày)')
+      : horizon === 1
+        ? copy(locale, 'Weekly (7 Days)', 'Theo tuần (7 ngày)')
+        : copy(locale, 'Monthly (30 Days)', 'Theo tháng (30 ngày)')
+
+  const applyDate = () => {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(draftDate.trim())) {
+      setStartDate(draftDate.trim())
+    }
+  }
 
   return (
     <ScreenFrame
       locale={locale}
       title={copy(locale, 'Demand Forecasting', 'Dự báo nhu cầu')}
-      subtitle={copy(locale, 'Dish sales projections based on historical patterns', 'Dự báo doanh số món ăn dựa trên dữ liệu lịch sử')}
+      subtitle={copy(
+        locale,
+        'Real XGBoost dish-level demand projections from PostgreSQL history',
+        'Dự báo nhu cầu từng món ăn bằng XGBoost từ dữ liệu lịch sử PostgreSQL',
+      )}
     >
+      <Panel
+        title={copy(locale, 'Forecast Start Date', 'Ngày bắt đầu dự báo')}
+        description={copy(
+          locale,
+          `Mode: ${periodLabel} · Start Date: ${startDate}`,
+          `Chế độ: ${periodLabel} · Ngày bắt đầu: ${startDate}`,
+        )}
+      >
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+          <TextInput value={draftDate} onChangeText={setDraftDate} placeholder="YYYY-MM-DD" style={mobile.dateInput} />
+          <Pressable onPress={applyDate} style={mobile.applyBtn}>
+            <Text style={mobile.applyBtnText}>{copy(locale, 'Run Forecast', 'Chạy dự báo')}</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => {
+              setDraftDate('2026-01-01')
+              setStartDate('2026-01-01')
+            }}
+            style={[mobile.quickBtn, startDate === '2026-01-01' && mobile.quickBtnActive]}
+          >
+            <Text style={mobile.quickBtnText}>2026-01-01 (Dataset)</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => {
+              setDraftDate(todayIso)
+              setStartDate(todayIso)
+            }}
+            style={[mobile.quickBtn, startDate === todayIso && mobile.quickBtnActive]}
+          >
+            <Text style={mobile.quickBtnText}>{copy(locale, 'Today', 'Hôm nay')} ({todayIso})</Text>
+          </Pressable>
+        </View>
+      </Panel>
+
       <View style={styles.statGrid}>
         <Stat
           label={copy(locale, 'Forecasted portions', 'Sản lượng dự báo')}
           value={number(totalUnits)}
-          detail={copy(locale, 'Across all 8 menu dishes', 'Tổng hợp 8 món trong thực đơn')}
+          detail={periodLabel}
         />
         <Stat
           label={copy(locale, 'Expected revenue', 'Doanh thu dự kiến')}
-          value={`₫${(totalRevenue / 1e6).toFixed(1)}M`}
+          value={money(totalRevenue)}
           detail={copy(locale, 'Forecast quantity × menu price', 'Sản lượng dự báo × giá bán')}
         />
         <Stat
           label={copy(locale, 'Menu coverage', 'Phạm vi thực đơn')}
-          value={copy(locale, '8 dishes', '8 món')}
-          detail={copy(locale, 'Historical sales patterns only', 'Chỉ dựa trên dữ liệu bán hàng lịch sử')}
+          value={`${items.length} ${copy(locale, 'dishes', 'món')}`}
+          detail={copy(locale, 'XGBoost demand model', 'Mô hình nhu cầu XGBoost')}
         />
       </View>
 
@@ -139,151 +210,122 @@ export function DemandForecastingScreen({ locale, horizon = 0 }: { locale: Local
         title={copy(locale, 'Dish Sales Forecast', 'Dự báo doanh số món ăn')}
         description={copy(
           locale,
-          'Historical patterns inform the quantity, week-over-week trend, and expected revenue.',
-          'Dữ liệu lịch sử xác định sản lượng, xu hướng theo tuần và doanh thu dự kiến.',
+          'Real-time output from GET /api/v1/ai/demand-forecast.',
+          'Kết quả thực tế từ GET /api/v1/ai/demand-forecast.',
         )}
       >
-        {!compact && (
-          <View style={styles.tableHead}>
-            <Text style={[styles.th, { flex: 2 }]}>{copy(locale, 'SKU / DISH NAME', 'MÃ / TÊN MÓN')}</Text>
-            <Text style={[styles.th, { flex: 1.5 }]}>{copy(locale, 'FORECAST QTY', 'SL DỰ BÁO')}</Text>
-            <Text style={[styles.th, { flex: 1.5 }]}>{copy(locale, 'FORECAST BASIS', 'CƠ SỞ DỰ BÁO')}</Text>
-            <Text style={[styles.th, { flex: 1.2, textAlign: 'right' }]}>{copy(locale, 'EXPECTED REVENUE', 'DOANH THU DỰ KIẾN')}</Text>
-            <View style={{ width: 18 }} />
+        {demandQuery.isLoading ? (
+          <View style={{ padding: 36, alignItems: 'center' }}>
+            <ActivityIndicator color="#FF6B00" />
           </View>
-        )}
+        ) : demandQuery.isError ? (
+          <View style={mobile.errorBox}>
+            <Text style={mobile.errorText}>
+              {(demandQuery.error as any)?.response?.data?.message ||
+                (demandQuery.error as any)?.message ||
+                copy(locale, 'Unable to load demand forecast from ML service.', 'Không thể kết nối dịch vụ dự báo ML.')}
+            </Text>
+          </View>
+        ) : (
+          <>
+            {!compact && (
+              <View style={styles.tableHead}>
+                <Text style={[styles.th, { flex: 2 }]}>{copy(locale, 'CATEGORY / DISH NAME', 'DANH MỤC / TÊN MÓN')}</Text>
+                <Text style={[styles.th, { flex: 1.3 }]}>{copy(locale, 'FORECAST QTY', 'SL DỰ BÁO')}</Text>
+                <Text style={[styles.th, { flex: 1.2 }]}>{copy(locale, 'UNIT PRICE', 'ĐƠN GIÁ')}</Text>
+                <Text style={[styles.th, { flex: 1.3, textAlign: 'right' }]}>{copy(locale, 'EXPECTED REVENUE', 'DOANH THU DỰ KIẾN')}</Text>
+                <View style={{ width: 18 }} />
+              </View>
+            )}
 
-        {menuDishes.map((dish) => {
-          const quantity = forecastQuantity(dish, horizon)
-          const isHovered = hovered === dish.sku
-          return (
-            <Pressable
-              key={dish.sku}
-              accessibilityRole="button"
-              accessibilityLabel={`${menuDishTranslations[locale][dish.sku]}, ${quantity} ${copy(locale, 'portions', 'phần')}, ${copy(locale, 'open forecast details', 'mở chi tiết dự báo')}`}
-              onPress={() => setSelected(dish)}
-              onHoverIn={() => setHovered(dish.sku)}
-              onHoverOut={() => setHovered(null)}
-              style={[
-                styles.tableRow,
-                {
-                  minHeight: compact ? 96 : 58,
-                  flexDirection: compact ? 'column' : 'row',
-                  alignItems: compact ? 'stretch' : 'center',
-                  gap: compact ? 8 : 5,
-                  backgroundColor: isHovered ? '#FFF7ED' : '#FFFFFF',
-                  borderColor: isHovered ? '#FF6B00' : '#F1F2F4',
-                  borderWidth: isHovered ? 1 : 0,
-                  borderBottomWidth: 1,
-                  borderRadius: 8,
-                  paddingHorizontal: 7,
-                  transform: [{ scale: isHovered ? 1.01 : 1 }],
-                },
-              ]}
-            >
-              {compact ? (
-                <>
-                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                    <View style={{ flex: 1 }}>
-                      <Text numberOfLines={1} style={[styles.td, styles.bold]}>
-                        {menuDishTranslations[locale][dish.sku]}
-                      </Text>
-                      <Text style={styles.muted}>{dish.sku}</Text>
-                    </View>
-                    <ChevronRight size={14} color="#A4AAB4" />
-                  </View>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <View>
-                      <Text style={mobile.label}>{copy(locale, 'FORECAST QTY', 'SL DỰ BÁO')}</Text>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 3 }}>
-                        <Text style={[styles.td, { fontWeight: '800', flex: 0 }]}>{number(quantity)}</Text>
-                        <Text style={{ fontSize: 9, fontWeight: '700', color: dish.weekOverWeek >= 0 ? '#16A34A' : '#DC2626' }}>
-                          {dish.weekOverWeek >= 0 ? '↑' : '↓'} {Math.abs(dish.weekOverWeek)}%
-                        </Text>
+            {items.map((dish) => {
+              const isHovered = hovered === dish.menuItemId
+              return (
+                <Pressable
+                  key={dish.menuItemId}
+                  accessibilityRole="button"
+                  onPress={() => setSelected(dish)}
+                  onHoverIn={() => setHovered(dish.menuItemId)}
+                  onHoverOut={() => setHovered(null)}
+                  style={[
+                    styles.tableRow,
+                    {
+                      minHeight: compact ? 88 : 58,
+                      flexDirection: compact ? 'column' : 'row',
+                      alignItems: compact ? 'stretch' : 'center',
+                      gap: compact ? 8 : 5,
+                      backgroundColor: isHovered ? '#FFF7ED' : '#FFFFFF',
+                      borderColor: isHovered ? '#FF6B00' : '#F1F2F4',
+                      borderWidth: isHovered ? 1 : 0,
+                      borderBottomWidth: 1,
+                      borderRadius: 8,
+                      paddingHorizontal: 7,
+                    },
+                  ]}
+                >
+                  {compact ? (
+                    <>
+                      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                        <View style={{ flex: 1 }}>
+                          <Text numberOfLines={1} style={[styles.td, styles.bold]}>{dish.name}</Text>
+                          <Text style={styles.muted}>{dish.category}</Text>
+                        </View>
+                        <ChevronRight size={14} color="#A4AAB4" />
                       </View>
-                    </View>
-                    <View style={{ alignItems: 'flex-end' }}>
-                      <Text style={mobile.label}>{copy(locale, 'EXPECTED REVENUE', 'DOANH THU DỰ KIẾN')}</Text>
-                      <Text style={[styles.td, { fontWeight: '700', marginTop: 3, flex: 0 }]}>
-                        ₫{((quantity * dish.price) / 1e6).toFixed(1)}M
-                      </Text>
-                    </View>
-                  </View>
-                  <View>
-                    <Text style={mobile.label}>{copy(locale, 'FORECAST BASIS', 'CƠ SỞ DỰ BÁO')}</Text>
-                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 3, marginTop: 4 }}>
-                      {dish.patterns.slice(0, 2).map((pattern) => (
-                        <Tag key={pattern.label} tone={pattern.tone}>
-                          {forecastPatternTranslations[locale][pattern.label]}
-                        </Tag>
-                      ))}
-                    </View>
-                  </View>
-                </>
-              ) : (
-                <>
-                  <View style={{ flex: 2, minWidth: 0 }}>
-                    <Text numberOfLines={1} style={[styles.td, styles.bold]}>
-                      {menuDishTranslations[locale][dish.sku]}
-                    </Text>
-                    <Text style={styles.muted}>{dish.sku}</Text>
-                  </View>
-                  <View style={{ flex: 1.5, flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                    <Text style={[styles.td, { fontWeight: '800', flex: 0 }]}>{number(quantity)}</Text>
-                    <Text style={{ fontSize: 9, fontWeight: '700', color: dish.weekOverWeek >= 0 ? '#16A34A' : '#DC2626' }}>
-                      {dish.weekOverWeek >= 0 ? '↑' : '↓'} {Math.abs(dish.weekOverWeek)}%
-                    </Text>
-                  </View>
-                  <View style={{ flex: 1.5, flexDirection: 'row', flexWrap: 'wrap', gap: 3 }}>
-                    {dish.patterns.slice(0, 2).map((pattern) => (
-                      <Tag key={pattern.label} tone={pattern.tone}>
-                        {forecastPatternTranslations[locale][pattern.label]}
-                      </Tag>
-                    ))}
-                  </View>
-                  <Text style={[styles.td, { flex: 1.2, textAlign: 'right', fontWeight: '700' }]}>
-                    ₫{((quantity * dish.price) / 1e6).toFixed(1)}M
-                  </Text>
-                  <ChevronRight size={14} color="#A4AAB4" />
-                </>
-              )}
-            </Pressable>
-          )
-        })}
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <Text style={[styles.td, { fontWeight: '800', flex: 0 }]}>{number(dish.totalPredictedDemand)} {copy(locale, 'portions', 'phần')}</Text>
+                        <Text style={[styles.td, { fontWeight: '800', flex: 0 }]}>{money(dish.expectedRevenue)}</Text>
+                      </View>
+                    </>
+                  ) : (
+                    <>
+                      <View style={{ flex: 2 }}>
+                        <Text style={[styles.td, styles.bold, { flex: 0 }]}>{dish.name}</Text>
+                        <Text style={styles.muted}>{dish.category}</Text>
+                      </View>
+                      <View style={{ flex: 1.3 }}>
+                        <Tag tone="orange">{number(dish.totalPredictedDemand)} {copy(locale, 'portions', 'phần')}</Tag>
+                      </View>
+                      <Text style={[styles.td, { flex: 1.2 }]}>{money(dish.price)}</Text>
+                      <Text style={[styles.td, styles.bold, { flex: 1.3, textAlign: 'right' }]}>{money(dish.expectedRevenue)}</Text>
+                      <ChevronRight size={14} color={isHovered ? '#FF6B00' : '#A4AAB4'} />
+                    </>
+                  )}
+                </Pressable>
+              )
+            })}
+          </>
+        )}
       </Panel>
 
-      {selected && <DetailDrawer dish={selected} horizon={horizon} locale={locale} onClose={() => setSelected(null)} />}
+      {selected ? <DetailDrawer dish={selected} locale={locale} onClose={() => setSelected(null)} /> : null}
     </ScreenFrame>
   )
 }
 
 const mobile = StyleSheet.create({
-  label: { fontSize: 7, fontWeight: '800', color: '#9298A3', letterSpacing: 0.4 },
+  dateInput: { height: 36, width: 140, borderWidth: 1, borderColor: '#E5E7EB', borderRadius: 8, paddingHorizontal: 10, fontSize: 12, color: '#111827', backgroundColor: '#FFFFFF' },
+  applyBtn: { height: 36, paddingHorizontal: 14, borderRadius: 8, backgroundColor: '#FF6B00', alignItems: 'center', justifyContent: 'center' },
+  applyBtnText: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' },
+  quickBtn: { height: 36, paddingHorizontal: 11, borderRadius: 8, borderWidth: 1, borderColor: '#E5E7EB', backgroundColor: '#F9FAFB', alignItems: 'center', justifyContent: 'center' },
+  quickBtnActive: { borderColor: '#FF6B00', backgroundColor: '#FFF3E8' },
+  quickBtnText: { fontSize: 11, fontWeight: '600', color: '#374151' },
+  errorBox: { padding: 14, borderRadius: 10, backgroundColor: '#FEF2F2', borderWidth: 1, borderColor: '#FECACA', marginTop: 12 },
+  errorText: { color: '#DC2626', fontSize: 11, fontWeight: '600' },
 })
+
 const drawer = StyleSheet.create({
-  overlay: { flex: 1, flexDirection: 'row', justifyContent: 'flex-end', backgroundColor: 'rgba(15,15,18,.38)' },
+  overlay: { flex: 1, alignItems: 'flex-end', backgroundColor: 'rgba(15,15,18,.38)' },
   backdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
-  panel: { height: '100%', width: '100%', maxWidth: 520, backgroundColor: '#FFFFFF', padding: 20 },
-  header: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginBottom: 2 },
-  eyebrow: { fontSize: 9, letterSpacing: 1, fontWeight: '800', color: '#8A909B' },
-  title: { fontSize: 19, fontWeight: '800', color: '#0F0F12', marginTop: 6 },
-  headline: { fontSize: 14, fontWeight: '800', color: '#FF6B00', marginTop: 7 },
-  close: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#ECEEF1',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  barRow: { flexDirection: 'row', alignItems: 'center', gap: 9, marginBottom: 11 },
-  barLabel: { width: 84, fontSize: 9, color: '#68707D' },
-  track: { height: 9, flex: 1, backgroundColor: '#F0F1F3', borderRadius: 6, overflow: 'hidden' },
-  fill: { height: '100%', borderRadius: 6 },
-  value: { width: 38, textAlign: 'right', fontSize: 10, fontWeight: '700', color: '#333A45' },
-  callout: { padding: 14, backgroundColor: '#FFF4EA', borderRadius: 12, borderWidth: 1, borderColor: '#FFD8B7' },
-  prep: { padding: 14, backgroundColor: '#F7F8FA', borderRadius: 12, borderWidth: 1, borderColor: '#ECEEF1' },
-  calloutTitle: { fontSize: 11, fontWeight: '800', color: '#0F0F12', marginBottom: 6 },
-  body: { fontSize: 11, lineHeight: 17, color: '#505866' },
+  panel: { width: '100%', maxWidth: 460, height: '100%', backgroundColor: '#FFFFFF', padding: 20 },
+  header: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginBottom: 4 },
+  eyebrow: { fontSize: 9, fontWeight: '800', color: '#9298A3', letterSpacing: 0.6 },
+  title: { fontSize: 18, fontWeight: '800', color: '#0F0F12', marginTop: 4 },
+  headline: { fontSize: 12, fontWeight: '700', color: '#FF6B00', marginTop: 5 },
+  close: { width: 32, height: 32, borderRadius: 16, backgroundColor: '#F4F5F6', alignItems: 'center', justifyContent: 'center' },
+  barRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 9 },
+  barLabel: { width: 84, fontSize: 10, color: '#555D69', fontWeight: '600' },
+  track: { flex: 1, height: 8, borderRadius: 5, backgroundColor: '#F0F1F3', overflow: 'hidden' },
+  fill: { height: '100%', borderRadius: 5 },
+  value: { width: 52, textAlign: 'right', fontSize: 10, fontWeight: '800', color: '#0F0F12' },
 })
