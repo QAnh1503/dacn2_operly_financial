@@ -1,5 +1,7 @@
 
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { menuService } from '@/services/modules/menuService'
 import {
   Alert,
   Image,
@@ -137,8 +139,36 @@ export default function ChefMenuManagementScreen() {
   const isTablet = width >= 650 && width < 1100
   const isSmallMobile = width < 380
 
-  const [dishes, setDishes] = useState<DishItem[]>(INITIAL_DISHES)
-  const [selectedCategory, setSelectedCategory] = useState('Signatures')
+  const menuQuery = useQuery({
+    queryKey: ['kitchen', 'menu-items'],
+    queryFn: () => menuService.getAllManage(),
+  })
+
+  const [dishes, setDishes] = useState<DishItem[]>([])
+  const [selectedCategory, setSelectedCategory] = useState('All')
+
+  useEffect(() => {
+    if (!Array.isArray(menuQuery.data)) return
+    setDishes(
+      menuQuery.data.map((item: any) => {
+        const price = Number(item.price || 0)
+        const cost = Number(item.costPrice || 0)
+        const margin = price > 0 ? Math.round(((price - cost) / price) * 100) : 0
+        return {
+          id: item.id,
+          name: item.name,
+          description: item.description || `${item.category?.name ?? 'Dish'}`,
+          price,
+          margin,
+          prepTime: 10,
+          isAvailable: Boolean(item.isAvailable),
+          category: item.category?.name ?? 'Roll',
+          isSignature: Boolean(item.isRecommendable),
+          image: item.imageUrl || 'https://images.unsplash.com/photo-1579871494447-9811cf80d66c?w=500&auto=format&fit=crop&q=80',
+        }
+      }),
+    )
+  }, [menuQuery.data])
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedDish, setSelectedDish] = useState<DishItem | null>(null)
   const [sortByPopularity, setSortByPopularity] = useState(true)
@@ -149,9 +179,11 @@ export default function ChefMenuManagementScreen() {
   const filteredDishes = useMemo(() => {
     let result = dishes.filter((dish) => {
       const matchesCategory =
-        selectedCategory === "86'D"
-          ? !dish.isAvailable
-          : dish.category === selectedCategory
+        selectedCategory === 'All'
+          ? true
+          : selectedCategory === "86'D"
+            ? !dish.isAvailable
+            : dish.category === selectedCategory
 
       const query = searchQuery.trim().toLowerCase()
 
@@ -182,14 +214,30 @@ export default function ChefMenuManagementScreen() {
     }
   }
 
-  const handleToggleAvailable = (id: string) => {
+  const handleToggleAvailable = async (id: string) => {
+    const current = dishes.find((d) => d.id === id)
+    if (!current) return
+    const next = !current.isAvailable
     setDishes((previous) =>
       previous.map((dish) =>
         dish.id === id
-          ? { ...dish, isAvailable: !dish.isAvailable }
+          ? { ...dish, isAvailable: next }
           : dish,
       ),
     )
+    try {
+      await menuService.toggleAvailability(id, next)
+      void menuQuery.refetch()
+    } catch {
+      // revert on error
+      setDishes((previous) =>
+        previous.map((dish) =>
+          dish.id === id
+            ? { ...dish, isAvailable: current.isAvailable }
+            : dish,
+        ),
+      )
+    }
   }
 
   const handleAdjustPrepTime = (id: string, delta: number) => {
@@ -555,7 +603,7 @@ export default function ChefMenuManagementScreen() {
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.categoryList}
             >
-              {CATEGORIES.map((category) => {
+              {(['All', ...Array.from(new Set(dishes.map((d) => d.category)))].map((name) => ({ name }))).map((category) => {
                 const active =
                   selectedCategory === category.name
 

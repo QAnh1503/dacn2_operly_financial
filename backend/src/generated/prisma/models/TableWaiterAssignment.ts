@@ -231,10 +231,10 @@ export type TableWaiterAssignmentOrderByWithRelationInput = {
 
 export type TableWaiterAssignmentWhereUniqueInput = Prisma.AtLeast<{
   id?: string
+  tableId?: string
   AND?: Prisma.TableWaiterAssignmentWhereInput | Prisma.TableWaiterAssignmentWhereInput[]
   OR?: Prisma.TableWaiterAssignmentWhereInput[]
   NOT?: Prisma.TableWaiterAssignmentWhereInput | Prisma.TableWaiterAssignmentWhereInput[]
-  tableId?: Prisma.UuidFilter<"TableWaiterAssignment"> | string
   waiterId?: Prisma.UuidFilter<"TableWaiterAssignment"> | string
   assignedById?: Prisma.UuidNullableFilter<"TableWaiterAssignment"> | string | null
   endedById?: Prisma.UuidNullableFilter<"TableWaiterAssignment"> | string | null
@@ -246,7 +246,7 @@ export type TableWaiterAssignmentWhereUniqueInput = Prisma.AtLeast<{
   assignedBy?: Prisma.XOR<Prisma.UserNullableScalarRelationFilter, Prisma.UserWhereInput> | null
   endedBy?: Prisma.XOR<Prisma.UserNullableScalarRelationFilter, Prisma.UserWhereInput> | null
   shiftAssignment?: Prisma.XOR<Prisma.ShiftAssignmentNullableScalarRelationFilter, Prisma.ShiftAssignmentWhereInput> | null
-}, "id">
+}, "id" | "tableId">
 
 export type TableWaiterAssignmentOrderByWithAggregationInput = {
   id?: Prisma.SortOrder

@@ -7,10 +7,24 @@ import type {
   KitchenOrderItem,
 } from '@/types/order.types'
 
+function toOrderList(payload: unknown): Order[] {
+  if (Array.isArray(payload)) return payload as Order[]
+  if (payload && typeof payload === 'object' && 'data' in payload && Array.isArray((payload as { data: unknown }).data)) {
+    return (payload as { data: Order[] }).data
+  }
+  return []
+}
+
 export const orderService = {
+  getAll: (params?: { status?: string; page?: number; pageSize?: number }) =>
+    apiClient.get<unknown>('/orders', { params: { pageSize: 50, ...params } }).then((r) => toOrderList(r.data)),
+
   // Customer / Waiter
   create: (payload: CreateOrderPayload) =>
     apiClient.post<Order>('/orders', payload).then((r) => r.data),
+
+  createCustomerOrder: (payload: CreateOrderPayload) =>
+    apiClient.post<Order>('/customer/orders', payload).then((r) => r.data),
 
   getByTable: (tableId: string) =>
     apiClient.get<Order>(`/orders/table/${tableId}/active`).then((r) => r.data),
@@ -26,27 +40,30 @@ export const orderService = {
 
   // Kitchen (Chef)
   getKitchenQueue: () =>
-    apiClient.get<KitchenOrderItem[]>('/orders/kitchen/queue').then((r) => r.data),
+    apiClient.get<any[]>('/kitchen/queue').then((r) => (Array.isArray(r.data) ? r.data : [])),
 
   updateItemStatus: (
-    orderId: string,
+    _orderId: string,
     itemId: string,
     status: KitchenOrderItem['status'],
-    rejectedReason?: string,
+    rejectionReason?: string,
   ) =>
     apiClient
-      .patch(`/orders/${orderId}/items/${itemId}/status`, { status, rejectedReason })
+      .patch(`/kitchen/order-items/${itemId}/status`, { status, rejectionReason })
       .then((r) => r.data),
 
-  prioritizeItem: (orderId: string, itemId: string) =>
-    apiClient.patch(`/orders/${orderId}/items/${itemId}/priority`).then((r) => r.data),
+  prioritizeItem: (_orderId: string, itemId: string) =>
+    apiClient.post(`/kitchen/order-items/${itemId}/priority`, {}).then((r) => r.data),
 
   // Cashier
   getPendingPayment: () =>
-    apiClient.get<Order[]>('/orders/pending-payment').then((r) => r.data),
+    apiClient.get<unknown>('/orders?pageSize=50').then((r) => {
+      const list = toOrderList(r.data)
+      return list.filter((o: any) => o.status === 'SERVED' || o.status === 'IN_PROGRESS' || o.status === 'CONFIRMED')
+    }),
 
   processPayment: (sessionId: string, payload: ProcessPaymentPayload) =>
-    apiClient.post<Order>(`/billing/sessions/${sessionId}/pay`, payload).then((r) => r.data),
+    apiClient.post<Order>(`/bills`, { sessionId, ...payload }).then((r) => r.data),
 
   voidOrder: (orderId: string, managerPasscode: string) =>
     apiClient
@@ -55,9 +72,9 @@ export const orderService = {
 
   printBill: (sessionId: string, isPreview?: boolean) =>
     apiClient
-      .post<Blob>(`/billing/sessions/${sessionId}/bill`, {
-        params: { preview: isPreview },
-        responseType: 'blob',
+      .post<Blob>(`/bills`, {
+        sessionId,
+        preview: isPreview,
       })
       .then((r) => r.data),
 }

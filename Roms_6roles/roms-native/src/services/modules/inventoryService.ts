@@ -15,6 +15,16 @@ export interface InventoryItem {
   updatedAt: string
 }
 
+export interface StockMovement {
+  id: string
+  inventoryItemId: string
+  movementType: 'IN_RECEIPT' | 'OUT_COOKING' | 'WASTE_SPOILED' | 'ADJUSTMENT'
+  quantity: number | string
+  balanceAfter: number | string
+  note?: string | null
+  createdAt: string
+}
+
 export interface StockReceiptDetail {
   id: string
   inventoryItemId: string
@@ -66,31 +76,54 @@ export interface CreateReceiptPayload {
   }[]
 }
 
+function normalizeItem(raw: any): InventoryItem {
+  const currentStock = Number(raw.currentStock ?? 0)
+  const minAlertThreshold = Number(raw.minAlertThreshold ?? raw.minStockLevel ?? 0)
+  return {
+    ...raw,
+    name: raw.name ?? raw.itemName ?? '',
+    itemName: raw.itemName ?? raw.name ?? '',
+    currentStock,
+    minAlertThreshold,
+    minStockLevel: minAlertThreshold,
+    unitCost: Number(raw.unitCost ?? 0),
+    isLow: raw.isLow ?? currentStock <= minAlertThreshold,
+  }
+}
+
 export const inventoryService = {
   getAll: () =>
-    apiClient.get<InventoryItem[]>('/inventory').then((r) => r.data),
+    apiClient.get<any[]>('/inventory/items').then((r) => (Array.isArray(r.data) ? r.data.map(normalizeItem) : [])),
 
   getById: (id: string) =>
-    apiClient.get<InventoryItem>(`/inventory/${id}`).then((r) => r.data),
+    apiClient.get<any>(`/inventory/items/${id}`).then((r) => normalizeItem(r.data)),
 
   getLowStock: () =>
-    apiClient.get<InventoryItem[]>('/inventory/low-stock').then((r) => r.data),
+    apiClient.get<any[]>('/inventory/low-stock').then((r) => (Array.isArray(r.data) ? r.data.map(normalizeItem) : [])),
+
+  getMovements: (id: string) =>
+    apiClient.get<StockMovement[]>(`/inventory/items/${id}/movements`).then((r) => (Array.isArray(r.data) ? r.data : [])),
 
   create: (payload: CreateInventoryPayload) =>
-    apiClient.post<InventoryItem>('/inventory', payload).then((r) => r.data),
+    apiClient.post<any>('/inventory/items', payload).then((r) => normalizeItem(r.data)),
 
   update: (id: string, payload: UpdateInventoryPayload) =>
-    apiClient.patch<InventoryItem>(`/inventory/${id}`, payload).then((r) => r.data),
+    apiClient.patch<any>(`/inventory/items/${id}`, payload).then((r) => normalizeItem(r.data)),
 
   delete: (id: string) =>
-    apiClient.delete(`/inventory/${id}`).then((r) => r.data),
+    apiClient.delete(`/inventory/items/${id}`).then((r) => r.data),
+
+  reportUnavailable: (id: string, reason: string) =>
+    apiClient.post(`/inventory/items/${id}/unavailable`, { reason }).then((r) => r.data),
 
   adjustStock: (id: string, payload: AdjustStockPayload) =>
-    apiClient.post<InventoryItem>(`/inventory/${id}/adjust`, payload).then((r) => r.data),
-
-  // Phiếu nhập kho
-  getReceipts: () =>
-    apiClient.get<StockReceipt[]>('/inventory/receipts').then((r) => r.data),
+    apiClient
+      .post<any>(`/inventory/items/${id}/adjustments`, {
+        quantity: payload.deltaQuantity,
+        movementType: payload.movementType ?? 'ADJUSTMENT',
+        note: payload.note,
+      })
+      .then((r) => normalizeItem(r.data)),
 
   createReceipt: (payload: CreateReceiptPayload) =>
     apiClient.post<StockReceipt>('/inventory/receipts', payload).then((r) => r.data),

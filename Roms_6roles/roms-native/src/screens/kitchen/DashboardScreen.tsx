@@ -1,4 +1,6 @@
 import React, { useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { orderService } from '@/services/modules/orderService'
 import {
   Alert,
   Pressable,
@@ -314,12 +316,38 @@ export default function DashboardScreen() {
 
   const contentMaxWidth = isDesktop ? 1440 : undefined
 
+  const queueQuery = useQuery({
+    queryKey: ['kitchen', 'dashboard-queue'],
+    queryFn: () => orderService.getKitchenQueue(),
+    refetchInterval: 10000,
+  })
+
+  const liveTickets = useMemo<Ticket[]>(() => {
+    const rows = Array.isArray(queueQuery.data) ? queueQuery.data : []
+    return rows.map((o: any) => {
+      const elapsedMin = o.createdAt ? Math.max(0, Math.floor((Date.now() - new Date(o.createdAt).getTime()) / 60000)) : 0
+      return {
+        id: o.orderCode ?? o.id.slice(0, 6),
+        table: o.session?.table?.tableNumber ? `Table ${o.session.table.tableNumber}` : 'Table --',
+        elapsed: `${elapsedMin}m`,
+        priority: elapsedMin > 15 ? 'urgent' : elapsedMin > 5 ? 'normal' : 'low',
+        items: (o.orderItems ?? []).map((it: any) => ({
+          id: it.id,
+          name: it.menuItem?.name ?? 'Menu Item',
+          quantity: Number(it.quantity ?? 1),
+          status: it.itemStatus === 'READY' || it.itemStatus === 'SERVED' ? 'completed' : 'pending',
+          note: it.notes ?? undefined,
+        })),
+      }
+    })
+  }, [queueQuery.data])
+
   const filteredTickets = useMemo(() => {
     const keyword = search.trim().toLowerCase()
 
-    if (!keyword) return TICKETS
+    if (!keyword) return liveTickets
 
-    return TICKETS.filter((ticket) => {
+    return liveTickets.filter((ticket) => {
       const matchesTable = ticket.table.toLowerCase().includes(keyword)
       const matchesId = ticket.id.includes(keyword)
 

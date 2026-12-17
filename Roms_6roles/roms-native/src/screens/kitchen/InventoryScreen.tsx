@@ -1,5 +1,7 @@
 
 import React, { useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { inventoryService } from '@/services/modules/inventoryService'
 import {
   Alert,
   Image,
@@ -375,10 +377,50 @@ export default function InventoryScreen() {
   const [search, setSearch] = useState('')
   const [sidebarVisible, setSidebarVisible] = useState(false)
 
+  const inventoryQuery = useQuery({
+    queryKey: ['kitchen', 'inventory'],
+    queryFn: () => inventoryService.getAll(),
+  })
+
+  const liveStockCards = useMemo<StockCard[]>(() => {
+    const rows = Array.isArray(inventoryQuery.data) ? inventoryQuery.data : []
+    return rows.map((r) => {
+      const nameLower = r.itemName.toLowerCase()
+      const zone: StorageZone =
+        nameLower.includes('tuna') || nameLower.includes('salmon') || nameLower.includes('chicken')
+          ? 'Proteins'
+          : nameLower.includes('avocado') || nameLower.includes('cucumber') || nameLower.includes('ginger') || nameLower.includes('edamame') || nameLower.includes('cream')
+            ? 'Perishables'
+            : 'Pantry'
+      return {
+        id: r.id,
+        name: r.itemName,
+        location: zone === 'Proteins' ? 'WALK-IN 1' : zone === 'Perishables' ? 'PREP FRIDGE' : 'DRY PANTRY',
+        quantity: `${Number(r.currentStock).toFixed(1)} ${r.unit}`,
+        status: r.currentStock <= r.minAlertThreshold ? 'Reorder' : 'Optimal',
+        image: 'https://images.unsplash.com/photo-1579871494447-9811cf80d66c?w=400&auto=format&fit=crop&q=80',
+        zone,
+      }
+    })
+  }, [inventoryQuery.data])
+
+  const liveCriticalItems = useMemo<CriticalItem[]>(() => {
+    const rows = Array.isArray(inventoryQuery.data) ? inventoryQuery.data : []
+    return rows
+      .filter((r) => r.currentStock <= r.minAlertThreshold)
+      .map((r) => ({
+        id: r.id,
+        name: r.itemName.toUpperCase(),
+        estRunout: 'Low stock',
+        quantity: `${Number(r.currentStock).toFixed(1)} ${r.unit}`,
+        image: 'https://images.unsplash.com/photo-1579871494447-9811cf80d66c?w=200&auto=format&fit=crop&q=80',
+      }))
+  }, [inventoryQuery.data])
+
   const filteredStock = useMemo(() => {
     const keyword = search.trim().toLowerCase()
 
-    return STOCK_CARDS.filter((item) => {
+    return liveStockCards.filter((item) => {
       const matchesSearch =
         !keyword ||
         item.name.toLowerCase().includes(keyword) ||
@@ -388,7 +430,7 @@ export default function InventoryScreen() {
 
       return matchesSearch && matchesZone
     })
-  }, [activeZone, search])
+  }, [liveStockCards, activeZone, search])
 
   /* =======================================================
    * NAVIGATION
@@ -662,13 +704,13 @@ export default function InventoryScreen() {
 
                 <View style={styles.criticalCount}>
                   <Text style={styles.criticalCountText}>
-                    {CRITICAL_ITEMS.length}
+                    {liveCriticalItems.length}
                   </Text>
                 </View>
               </View>
 
               <View style={styles.criticalList}>
-                {CRITICAL_ITEMS.map((item) => (
+                {liveCriticalItems.map((item) => (
                   <CriticalItemCard
                     key={item.id}
                     item={item}

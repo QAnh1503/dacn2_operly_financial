@@ -7,7 +7,8 @@ import { useAuthStore } from '@/stores/authStore'
 
 // Web: import.meta.env.VITE_API_URL
 // Native: cấu hình trực tiếp, không cần file .env.
-const API_URL = 'http://192.168.1.13:3000/api/v1'
+const API_URL =
+  process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:3001/api/v1'
 
 export const apiClient = axios.create({
   baseURL: API_URL,

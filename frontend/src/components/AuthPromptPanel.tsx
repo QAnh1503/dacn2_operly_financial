@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { Pressable, Text, TextInput, View } from '../lib/native'
+import { Platform, Pressable, StyleSheet, Text, TextInput, View, type TextStyle } from 'react-native'
 import { ApiError, loginWithCredentials } from '../api/client'
 import type { Locale } from '../i18n/translations'
 import { copy, Panel, styles } from '../screens/manager/ai/shared'
@@ -11,6 +11,12 @@ type Props = {
   message?: string | null
   onAuthenticated: () => void
 }
+
+const webInputReset: TextStyle =
+  Platform.select<TextStyle>({
+    web: { outlineStyle: 'none' } as TextStyle,
+    default: {},
+  }) ?? {}
 
 export function AuthPromptPanel({ locale, message, onAuthenticated }: Props) {
   const [identifier, setIdentifier] = useState('')
@@ -62,7 +68,7 @@ export function AuthPromptPanel({ locale, message, onAuthenticated }: Props) {
         'Đăng nhập bằng tài khoản ADMIN hoặc MANAGER để tải dữ liệu phân tích trực tiếp từ backend.',
       )}
     >
-      <View style={{ maxWidth: 420, gap: 11 }}>
+      <View style={authStyles.form}>
         <View>
           <Text style={styles.muted}>
             {copy(locale, 'Email or Phone', 'Email hoặc Số điện thoại')}
@@ -72,8 +78,9 @@ export function AuthPromptPanel({ locale, message, onAuthenticated }: Props) {
             value={identifier}
             onChangeText={setIdentifier}
             placeholder="manager@operly.com"
+            placeholderTextColor="#9CA3AF"
             autoCapitalize="none"
-            style={inputStyle}
+            style={[authStyles.input, webInputReset]}
           />
         </View>
         <View>
@@ -84,11 +91,12 @@ export function AuthPromptPanel({ locale, message, onAuthenticated }: Props) {
             onChangeText={setPassword}
             secureTextEntry
             placeholder="••••••••"
-            style={inputStyle}
+            placeholderTextColor="#9CA3AF"
+            style={[authStyles.input, webInputReset]}
           />
         </View>
         {error ? (
-          <Text accessibilityRole="alert" style={{ fontSize: 10, color: '#C94343' }}>
+          <Text accessibilityRole="alert" style={authStyles.error}>
             {error}
           </Text>
         ) : null}
@@ -96,7 +104,7 @@ export function AuthPromptPanel({ locale, message, onAuthenticated }: Props) {
           accessibilityRole="button"
           disabled={submitting}
           onPress={() => void handleSubmit()}
-          style={[styles.action, { alignSelf: 'flex-start', opacity: submitting ? 0.65 : 1 }]}
+          style={[styles.action, authStyles.submitButton, { opacity: submitting ? 0.65 : 1 }]}
         >
           <Text style={styles.actionText}>
             {submitting
@@ -109,14 +117,19 @@ export function AuthPromptPanel({ locale, message, onAuthenticated }: Props) {
   )
 }
 
-const inputStyle = {
-  height: 38,
-  borderWidth: 1,
-  borderColor: '#E5E7EB',
-  borderRadius: 8,
-  paddingHorizontal: 10,
-  marginTop: 5,
-  fontSize: 12,
-  color: '#111827',
-  backgroundColor: '#FFFFFF',
-}
+const authStyles = StyleSheet.create({
+  form: { maxWidth: 420, gap: 11 },
+  input: {
+    height: 38,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    marginTop: 5,
+    fontSize: 12,
+    color: '#111827',
+    backgroundColor: '#FFFFFF',
+  },
+  error: { fontSize: 10, color: '#C94343' },
+  submitButton: { alignSelf: 'flex-start' },
+})

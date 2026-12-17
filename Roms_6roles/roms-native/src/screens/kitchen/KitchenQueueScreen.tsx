@@ -1,5 +1,7 @@
 
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { orderService } from '@/services/modules/orderService'
 import {
   Alert,
   Modal,
@@ -234,7 +236,46 @@ export default function KitchenQueueScreen() {
   const isDesktop = width >= 900
   const isWideDesktop = width >= 1100
 
-  const [orders, setOrders] = useState<TicketOrder[]>(INITIAL_ORDERS)
+  const queueQuery = useQuery({
+    queryKey: ['kitchen', 'queue'],
+    queryFn: () => orderService.getKitchenQueue(),
+    refetchInterval: 10000,
+  })
+
+  const [orders, setOrders] = useState<TicketOrder[]>([])
+
+  useEffect(() => {
+    if (!Array.isArray(queueQuery.data)) return
+    const mapped: TicketOrder[] = queueQuery.data.map((o: any) => {
+      const items: OrderItem[] = (o.orderItems ?? []).map((it: any) => {
+        const st = it.itemStatus === 'COOKING' ? 'cooking' : it.itemStatus === 'READY' ? 'done' : 'pending'
+        return {
+          id: it.id,
+          name: it.menuItem?.name ?? 'Menu Item',
+          quantity: Number(it.quantity ?? 1),
+          station: 'Grill',
+          status: st,
+          notes: it.notes ? [it.notes] : undefined,
+          progressPercent: st === 'done' ? 100 : st === 'cooking' ? 50 : 0,
+        }
+      })
+      const allDone = items.length > 0 && items.every((i) => i.status === 'done')
+      const anyCooking = items.some((i) => i.status === 'cooking')
+      const status: OrderStatus = allDone ? 'window' : anyCooking ? 'in_progress' : 'incoming'
+      const elapsedMin = o.createdAt ? Math.max(0, Math.floor((Date.now() - new Date(o.createdAt).getTime()) / 60000)) : 0
+      return {
+        id: o.id,
+        orderNumber: o.orderCode ?? o.id.slice(0, 6),
+        table: o.session?.table?.tableNumber ? `TABLE ${o.session.table.tableNumber}` : 'TABLE --',
+        server: 'Staff',
+        elapsedTime: `${String(elapsedMin).padStart(2, '0')}:00`,
+        isOverdue: elapsedMin > 15,
+        status,
+        items,
+      }
+    })
+    setOrders(mapped)
+  }, [queueQuery.data])
   const [selectedStation, setSelectedStation] = useState<Station>('All')
   const [isExpediterActive, setIsExpediterActive] = useState(true)
   const [searchText, setSearchText] = useState('')
@@ -317,7 +358,8 @@ export default function KitchenQueueScreen() {
    * ORDER ACTIONS
    * ======================================================= */
 
-  const handleFireOrder = (orderId: string) => {
+  const handleFireOrder = async (orderId: string) => {
+    const target = orders.find((o) => o.id === orderId)
     setOrders((previous) =>
       previous.map((order) =>
         order.id === orderId
@@ -333,11 +375,17 @@ export default function KitchenQueueScreen() {
           : order,
       ),
     )
-
     setActiveTab('in_progress')
+    if (target) {
+      await Promise.allSettled(
+        target.items.map((item) => orderService.updateItemStatus(orderId, item.id, 'COOKING')),
+      )
+      void queueQuery.refetch()
+    }
   }
 
-  const handleMarkReady = (orderId: string) => {
+  const handleMarkReady = async (orderId: string) => {
+    const target = orders.find((o) => o.id === orderId)
     setOrders((previous) =>
       previous.map((order) =>
         order.id === orderId
@@ -353,8 +401,13 @@ export default function KitchenQueueScreen() {
           : order,
       ),
     )
-
     setActiveTab('window')
+    if (target) {
+      await Promise.allSettled(
+        target.items.map((item) => orderService.updateItemStatus(orderId, item.id, 'READY')),
+      )
+      void queueQuery.refetch()
+    }
   }
 
   const handlePageRunner = (orderId: string) => {

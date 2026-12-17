@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { Pressable, Text, TextInput, View } from '../../../lib/native'
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import type { Locale } from '../../../i18n/translations'
 import { copy, Panel, ScreenFrame, Stat, styles, Tag } from './shared'
 import { AuthPromptPanel } from '../../../components/AuthPromptPanel'
@@ -147,11 +147,7 @@ export function ProfitabilityAnalysisScreen({ locale }: { locale: Locale }) {
     return `₫${(value / 1e6).toFixed(1)}M`
   }
 
-  const getRowStatus = (
-    realizedMargin: number | null,
-    unitsSold: number,
-    costingStatus: DishCostingStatus,
-  ) => {
+  const getRowStatus = (realizedMargin: number | null, unitsSold: number, costingStatus: DishCostingStatus) => {
     if (costingStatus === 'MISSING_BOM') {
       return { en: 'Missing BOM', vi: 'Thiếu công thức', tone: 'gray' as const }
     }
@@ -181,16 +177,10 @@ export function ProfitabilityAnalysisScreen({ locale }: { locale: Locale }) {
   const excludedCount = summary?.dishesExcludedCount ?? 0
   const totalDishesCount = includedCount + excludedCount
   const hasRealizedPortfolioSales = (summary?.totalValidServedQuantity ?? 0) > 0 && revenue > 0
-  const periodLabel = data?.metadata.period
-    ? `${data.metadata.period.startDate} — ${data.metadata.period.endDate}`
-    : `${validStartDate} — ${validEndDate}`
+  const periodLabel = data?.metadata.period ? `${data.metadata.period.startDate} — ${data.metadata.period.endDate}` : `${validStartDate} — ${validEndDate}`
 
   const resolvedError = genericError
-    ? copy(
-        locale,
-        'Failed to load dish profitability analysis from the backend.',
-        'Không thể tải phân tích lợi nhuận món ăn từ backend.',
-      )
+    ? copy(locale, 'Failed to load dish profitability analysis from the backend.', 'Không thể tải phân tích lợi nhuận món ăn từ backend.')
     : errorMessage
 
   const presetItems: Array<{ key: Exclude<HistoricalPreset, 'custom'>; en: string; vi: string }> = [
@@ -211,25 +201,26 @@ export function ProfitabilityAnalysisScreen({ locale }: { locale: Locale }) {
     >
       <View style={ui.controlBar}>
         <View style={ui.presetWrap}>
-          <Text style={ui.controlLabel}>
-            {copy(locale, 'Historical Lookback Period (VN Time)', 'Kỳ đối chiếu lịch sử (Giờ VN)')}
-          </Text>
+          <Text style={ui.controlLabel}>{copy(locale, 'Historical Lookback Period (VN Time)', 'Kỳ đối chiếu lịch sử (Giờ VN)')}</Text>
           <View style={ui.pills}>
-            {presetItems.map((item) => (
-              <Text
-                key={item.key}
-                accessibilityRole="button"
-                accessibilityState={{ selected: preset === item.key }}
-                onPress={() => selectPreset(item.key)}
-                style={[ui.pill, preset === item.key ? ui.pillSelected : null]}
-              >
-                {copy(locale, item.en, item.vi)}
-              </Text>
-            ))}
+            {presetItems.map((item) => {
+              const selected = preset === item.key
+              return (
+                <Pressable
+                  key={item.key}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  onPress={() => selectPreset(item.key)}
+                  style={[ui.pill, selected ? ui.pillSelected : null]}
+                >
+                  <Text style={[ui.pillText, selected ? ui.pillSelectedText : null]}>{copy(locale, item.en, item.vi)}</Text>
+                </Pressable>
+              )
+            })}
             {preset === 'custom' ? (
-              <Text style={[ui.pill, ui.pillSelected]}>
-                {copy(locale, 'Custom', 'Tùy chọn')}
-              </Text>
+              <View style={[ui.pill, ui.pillSelected]}>
+                <Text style={[ui.pillText, ui.pillSelectedText]}>{copy(locale, 'Custom', 'Tùy chọn')}</Text>
+              </View>
             ) : null}
           </View>
         </View>
@@ -277,15 +268,8 @@ export function ProfitabilityAnalysisScreen({ locale }: { locale: Locale }) {
       {authRequired ? (
         <AuthPromptPanel locale={locale} onAuthenticated={reload} />
       ) : resolvedError ? (
-        <Panel
-          title={copy(locale, 'Unable to Load Dish Profitability', 'Không thể tải phân tích lợi nhuận món')}
-          description={resolvedError}
-        >
-          <Pressable
-            accessibilityRole="button"
-            onPress={reload}
-            style={[styles.action, { alignSelf: 'flex-start' }]}
-          >
+        <Panel title={copy(locale, 'Unable to Load Dish Profitability', 'Không thể tải phân tích lợi nhuận món')} description={resolvedError}>
+          <Pressable accessibilityRole="button" onPress={reload} style={[styles.action, { alignSelf: 'flex-start' }]}>
             <Text style={styles.actionText}>{copy(locale, 'Retry', 'Thử lại')}</Text>
           </Pressable>
         </Panel>
@@ -302,11 +286,7 @@ export function ProfitabilityAnalysisScreen({ locale }: { locale: Locale }) {
         </Panel>
       ) : (
         <>
-          {loading ? (
-            <Text style={[styles.muted, { marginBottom: 10 }]}>
-              {copy(locale, 'Refreshing data...', 'Đang cập nhật dữ liệu...')}
-            </Text>
-          ) : null}
+          {loading ? <Text style={[styles.muted, { marginBottom: 10 }]}>{copy(locale, 'Refreshing data...', 'Đang cập nhật dữ liệu...')}</Text> : null}
 
           <View style={styles.statGrid}>
             <Stat
@@ -321,11 +301,7 @@ export function ProfitabilityAnalysisScreen({ locale }: { locale: Locale }) {
             <Stat
               label={copy(locale, 'Estimated BOM COGS', 'Giá vốn BOM ước tính')}
               value={fmt(cost)}
-              detail={copy(
-                locale,
-                'Latest purchase price · complete dishes only',
-                'Giá nhập gần nhất · chỉ tính món đủ ĐM',
-              )}
+              detail={copy(locale, 'Latest purchase price · complete dishes only', 'Giá nhập gần nhất · chỉ tính món đủ ĐM')}
             />
             <Stat
               label={copy(locale, 'Gross profit', 'Lợi nhuận gộp')}
@@ -336,11 +312,7 @@ export function ProfitabilityAnalysisScreen({ locale }: { locale: Locale }) {
             <Stat
               label={copy(locale, 'Realized margin', 'Biên lợi nhuận thực đạt')}
               value={hasRealizedPortfolioSales ? `${margin.toFixed(1)}%` : '—'}
-              detail={
-                hasRealizedPortfolioSales
-                  ? periodLabel
-                  : `${periodLabel} · ${copy(locale, 'No realized sales', 'Chưa có doanh thu')}`
-              }
+              detail={hasRealizedPortfolioSales ? periodLabel : `${periodLabel} · ${copy(locale, 'No realized sales', 'Chưa có doanh thu')}`}
               tone={hasRealizedPortfolioSales ? (grossProfit < 0 ? 'red' : 'green') : 'orange'}
             />
           </View>
@@ -358,37 +330,36 @@ export function ProfitabilityAnalysisScreen({ locale }: { locale: Locale }) {
           >
             {knownCategories.length > 0 ? (
               <View style={ui.categoryPills}>
-                <Text
+                <Pressable
                   accessibilityRole="button"
                   accessibilityState={{ selected: selectedCategoryId === null }}
                   onPress={() => {
                     setSelectedCategoryId(null)
                     setOffset(0)
                   }}
-                  style={[
-                    ui.categoryPill,
-                    selectedCategoryId === null ? ui.categoryPillActive : null,
-                  ]}
+                  style={[ui.categoryPill, selectedCategoryId === null ? ui.categoryPillActive : null]}
                 >
-                  {copy(locale, 'All categories', 'Tất cả danh mục')}
-                </Text>
-                {knownCategories.map((cat) => (
-                  <Text
-                    key={cat.id}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: selectedCategoryId === cat.id }}
-                    onPress={() => {
-                      setSelectedCategoryId(cat.id)
-                      setOffset(0)
-                    }}
-                    style={[
-                      ui.categoryPill,
-                      selectedCategoryId === cat.id ? ui.categoryPillActive : null,
-                    ]}
-                  >
-                    {cat.name}
+                  <Text style={[ui.categoryPillText, selectedCategoryId === null ? ui.categoryPillActiveText : null]}>
+                    {copy(locale, 'All categories', 'Tất cả danh mục')}
                   </Text>
-                ))}
+                </Pressable>
+                {knownCategories.map((cat) => {
+                  const active = selectedCategoryId === cat.id
+                  return (
+                    <Pressable
+                      key={cat.id}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                      onPress={() => {
+                        setSelectedCategoryId(cat.id)
+                        setOffset(0)
+                      }}
+                      style={[ui.categoryPill, active ? ui.categoryPillActive : null]}
+                    >
+                      <Text style={[ui.categoryPillText, active ? ui.categoryPillActiveText : null]}>{cat.name}</Text>
+                    </Pressable>
+                  )
+                })}
               </View>
             ) : null}
 
@@ -437,53 +408,44 @@ export function ProfitabilityAnalysisScreen({ locale }: { locale: Locale }) {
                 {dishes.map((row) => {
                   const complete = row.costingStatus === 'COMPLETE'
                   const hasSales = row.unitsSold > 0
-                  const realizedMargin =
-                    complete && hasSales
-                      ? (row.realizedGrossProfitMargin ?? row.estimatedGrossProfitMargin)
-                      : null
-                  const theoreticalMargin =
-                    complete && typeof row.theoreticalUnitMarginPct === 'number'
-                      ? row.theoreticalUnitMarginPct
-                      : null
+                  const realizedMargin = complete && hasSales ? (row.realizedGrossProfitMargin ?? row.estimatedGrossProfitMargin) : null
+                  const theoreticalMargin = complete && typeof row.theoreticalUnitMarginPct === 'number' ? row.theoreticalUnitMarginPct : null
                   const rank = getRowStatus(realizedMargin, row.unitsSold, row.costingStatus)
-                  const hovered = hoveredRow === row.menuItemId
-                  const categoryLabel =
-                    row.categoryName ?? copy(locale, 'Uncategorized', 'Chưa phân loại')
+                  const isHovered = hoveredRow === row.menuItemId
+                  const categoryLabel = row.categoryName ?? copy(locale, 'Uncategorized', 'Chưa phân loại')
 
                   return (
-                    <View
+                    <Pressable
                       key={row.menuItemId}
-                      onMouseEnter={() => setHoveredRow(row.menuItemId)}
-                      onMouseLeave={() => setHoveredRow(null)}
+                      accessibilityRole="none"
+                      onHoverIn={() => setHoveredRow(row.menuItemId)}
+                      onHoverOut={() => setHoveredRow(null)}
                       style={[
                         styles.tableRow,
                         {
                           minHeight: 52,
                           paddingHorizontal: 7,
-                          backgroundColor: hovered ? '#FFF7ED' : '#FFFFFF',
-                          borderColor: hovered ? '#FF6B00' : '#F1F2F4',
-                          borderWidth: hovered ? 1 : 0,
+                          backgroundColor: isHovered ? '#FFF7ED' : '#FFFFFF',
+                          borderColor: isHovered ? '#FF6B00' : '#F1F2F4',
+                          borderWidth: isHovered ? 1 : 0,
                           borderBottomWidth: 1,
                           borderRadius: 8,
-                          transform: [{ scale: hovered ? 1.005 : 1 }],
+                          transform: [{ scale: isHovered ? 1.005 : 1 }],
                         },
                       ]}
                     >
                       <View style={{ flex: 2.1, minWidth: 0 }}>
-                        <Text numberOfLines={1} style={[styles.td, styles.bold]}>
+                        <Text numberOfLines={1} style={[styles.td, styles.bold, { flex: 0 }]}>
                           {row.dishName}
                         </Text>
                         <Text style={styles.muted}>
-                          {categoryLabel} · {row.unitsSold.toLocaleString()}{' '}
-                          {copy(locale, 'portions', 'phần')} ·{' '}
-                          {copy(locale, 'Price', 'Giá bán')} {fmt(row.sellingPrice)}
+                          {categoryLabel} · {row.unitsSold.toLocaleString()} {copy(locale, 'portions', 'phần')} · {copy(locale, 'Price', 'Giá bán')}{' '}
+                          {fmt(row.sellingPrice)}
                         </Text>
                       </View>
 
                       <View style={{ flex: 1.1, alignItems: 'flex-end' }}>
-                        <Text style={[styles.td, { textAlign: 'right' }]}>
-                          {fmt(row.dishRevenue)}
-                        </Text>
+                        <Text style={[styles.td, { textAlign: 'right', flex: 0 }]}>{fmt(row.dishRevenue)}</Text>
                         {!complete && hasSales ? (
                           <Text style={[styles.muted, { textAlign: 'right' }]}>
                             {copy(locale, 'Excluded from summary', 'Không cộng tổng')}
@@ -492,9 +454,7 @@ export function ProfitabilityAnalysisScreen({ locale }: { locale: Locale }) {
                       </View>
 
                       <View style={{ flex: 1.1, alignItems: 'flex-end' }}>
-                        <Text style={[styles.td, { textAlign: 'right' }]}>
-                          {complete && hasSales ? fmt(row.estimatedTotalBomCogs) : '—'}
-                        </Text>
+                        <Text style={[styles.td, { textAlign: 'right', flex: 0 }]}>{complete && hasSales ? fmt(row.estimatedTotalBomCogs) : '—'}</Text>
                         {complete ? (
                           <Text style={[styles.muted, { textAlign: 'right' }]}>
                             {hasSales
@@ -505,7 +465,7 @@ export function ProfitabilityAnalysisScreen({ locale }: { locale: Locale }) {
                       </View>
 
                       <View style={{ flex: 1.1, alignItems: 'flex-end' }}>
-                        <Text style={[styles.td, styles.bold, { textAlign: 'right' }]}>
+                        <Text style={[styles.td, styles.bold, { textAlign: 'right', flex: 0 }]}>
                           {realizedMargin !== null ? `${realizedMargin.toFixed(1)}%` : '—'}
                         </Text>
                         {complete && hasSales ? (
@@ -520,23 +480,23 @@ export function ProfitabilityAnalysisScreen({ locale }: { locale: Locale }) {
                       </View>
 
                       <View style={{ flex: 1.2, alignItems: 'center' }}>
-                        <Tag tone={rank.tone} style={{ alignSelf: 'center' }}>{locale === 'VI' ? rank.vi : rank.en}</Tag>
+                        <Tag tone={rank.tone} style={{ alignSelf: 'center' }}>
+                          {locale === 'VI' ? rank.vi : rank.en}
+                        </Tag>
                         {row.missingIngredients.length > 0 ? (
                           <Text numberOfLines={1} style={[styles.muted, { marginTop: 3, textAlign: 'center' }]}>
                             {row.missingIngredients.slice(0, 2).join(', ')}
-                            {row.missingIngredients.length > 2
-                              ? ` +${row.missingIngredients.length - 2}`
-                              : ''}
+                            {row.missingIngredients.length > 2 ? ` +${row.missingIngredients.length - 2}` : ''}
                           </Text>
                         ) : null}
                       </View>
-                    </View>
+                    </Pressable>
                   )
                 })}
 
                 {totalDishesCount > dishes.length || offset > 0 ? (
                   <View style={ui.paginationBar}>
-                    <Text style={styles.muted}>
+                    <Text style={[styles.muted, { flex: 1 }]}>
                       {copy(
                         locale,
                         `Showing ${offset + 1}–${offset + dishes.length} of ${totalDishesCount} dishes (summary cards aggregate all ${includedCount} costed dishes).`,
@@ -556,10 +516,7 @@ export function ProfitabilityAnalysisScreen({ locale }: { locale: Locale }) {
                         accessibilityRole="button"
                         disabled={offset + dishes.length >= totalDishesCount}
                         onPress={() => setOffset((prev) => prev + PAGE_LIMIT)}
-                        style={[
-                          styles.secondaryAction,
-                          offset + dishes.length >= totalDishesCount ? { opacity: 0.45 } : null,
-                        ]}
+                        style={[styles.secondaryAction, offset + dishes.length >= totalDishesCount ? { opacity: 0.45 } : null]}
                       >
                         <Text style={styles.secondaryText}>{copy(locale, 'Next', 'Sau')}</Text>
                       </Pressable>
@@ -575,9 +532,8 @@ export function ProfitabilityAnalysisScreen({ locale }: { locale: Locale }) {
   )
 }
 
-const ui: Record<string, any> = {
+const ui = StyleSheet.create({
   controlBar: {
-    display: 'flex',
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'flex-end',
@@ -602,57 +558,37 @@ const ui: Record<string, any> = {
     color: '#22262D',
     backgroundColor: '#fff',
   },
-  pills: { display: 'flex', flexDirection: 'row', gap: 4, padding: 3, backgroundColor: '#F5F6F8', borderRadius: 9 },
-  pill: { flex: 1, textAlign: 'center', fontSize: 10, color: '#747A86', paddingVertical: 9, paddingHorizontal: 8, borderRadius: 7, cursor: 'pointer' },
+  pills: { flexDirection: 'row', gap: 4, padding: 3, backgroundColor: '#F5F6F8', borderRadius: 9 },
+  pill: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 9, paddingHorizontal: 8, borderRadius: 7 },
+  pillText: { fontSize: 10, color: '#747A86' },
   pillSelected: {
     backgroundColor: '#fff',
-    color: '#17181C',
-    fontWeight: '700',
     shadowColor: '#111827',
     shadowOpacity: 0.08,
     shadowRadius: 4,
+    elevation: 2,
   },
+  pillSelectedText: { color: '#17181C', fontWeight: '700' },
   periodCaption: { width: '100%', fontSize: 9, color: '#747A86' },
   rangeNotice: { width: '100%', fontSize: 10, color: '#A35B29', marginTop: 0 },
-  categoryPills: { display: 'flex', flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 12 },
-  categoryPill: {
-    fontSize: 9,
-    paddingHorizontal: 11,
-    paddingVertical: 7,
-    borderRadius: 15,
-    backgroundColor: '#F4F5F7',
-    color: '#666E79',
-    cursor: 'pointer',
-  },
-  categoryPillActive: { backgroundColor: '#FFF2E8', color: '#D95D00', fontWeight: '700' },
-  infoBanner: {
-    padding: 10,
-    borderRadius: 9,
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    marginBottom: 10,
-  },
+  categoryPills: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 12 },
+  categoryPill: { paddingHorizontal: 11, paddingVertical: 7, borderRadius: 15, backgroundColor: '#F4F5F7' },
+  categoryPillText: { fontSize: 9, color: '#666E79' },
+  categoryPillActive: { backgroundColor: '#FFF2E8' },
+  categoryPillActiveText: { color: '#D95D00', fontWeight: '700' },
+  infoBanner: { padding: 10, borderRadius: 9, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#E2E8F0', marginBottom: 10 },
   infoText: { fontSize: 10, color: '#475569' },
-  warningBanner: {
-    padding: 10,
-    borderRadius: 9,
-    backgroundColor: '#FFF7ED',
-    borderWidth: 1,
-    borderColor: '#FED7AA',
-    marginBottom: 10,
-  },
+  warningBanner: { padding: 10, borderRadius: 9, backgroundColor: '#FFF7ED', borderWidth: 1, borderColor: '#FED7AA', marginBottom: 10 },
   warningText: { fontSize: 10, color: '#9A3412' },
   paginationBar: {
     marginTop: 12,
     paddingTop: 10,
     borderTopWidth: 1,
     borderTopColor: '#F1F2F4',
-    display: 'flex',
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
   },
-}
+})
