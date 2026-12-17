@@ -10,6 +10,7 @@ export function fetchDishProfitability(params: any): Promise<any> {
     endDate: params.endDate,
     timezone: params.timezone || 'Asia/Ho_Chi_Minh',
   })
+  if (params.dateMode) search.set('dateMode', params.dateMode)
   if (params.categoryId) search.set('categoryId', params.categoryId)
   if (params.limit !== undefined) search.set('limit', String(params.limit))
   if (params.offset !== undefined) search.set('offset', String(params.offset))

@@ -4,6 +4,7 @@ import {
   InternalServerErrorException,
   BadRequestException,
   ServiceUnavailableException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 
 import { HttpService } from '@nestjs/axios';
@@ -46,6 +47,14 @@ export class AiService {
     ) {
       throw new BadRequestException(
         'Invalid date format. Expected YYYY-MM-DD.',
+      );
+    }
+  }
+
+  private requireSalesHistory(hasSales: boolean, startDate: string): void {
+    if (!hasSales) {
+      throw new UnprocessableEntityException(
+        `No served sales in the 30 days before ${startDate}. Choose a forecast date with sales history.`,
       );
     }
   }
@@ -228,6 +237,7 @@ export class AiService {
     // Bước 1: Lấy 30 ngày doanh thu lịch sử.
     const history =
       await this.getRevenueHistoryForForecast(startDate);
+    this.requireSalesHistory(history.some((amount) => amount > 0), startDate);
 
     try {
       // Bước 2: Gửi dữ liệu sang Python ML Service.
@@ -242,9 +252,20 @@ export class AiService {
         ),
       );
 
-      // Bước 3: Trả kết quả dự báo.
+      const daily = response.data?.data;
+      if (
+        !response.data?.success ||
+        !Array.isArray(daily) ||
+        daily.length !== horizon ||
+        daily.some((point) =>
+          !Number.isFinite(point.predicted_revenue) || point.predicted_revenue < 0,
+        )
+      ) {
+        throw new ServiceUnavailableException('Incomplete revenue forecast from ML service.');
+      }
       return response.data;
-    } catch {
+    } catch (error) {
+      if (error instanceof ServiceUnavailableException) throw error;
       throw new ServiceUnavailableException(
         'Unable to connect to Revenue Forecasting ML Service.',
       );
@@ -314,8 +335,9 @@ export class AiService {
       byDate.set(dateStr, (byDate.get(dateStr) ?? 0) + oi.quantity);
     }
 
+    this.requireSalesHistory(menuItems.some((item) => demandMap.has(item.id)), startDate);
     const baseUrl = mlServiceUrl.replace(/\/+$/, '');
-    const results = await Promise.all(
+    const items = await Promise.all(
       menuItems.map(async (item) => {
         const byDate = demandMap.get(item.id);
         const history = dateKeys.map((d) => byDate?.get(d) ?? 0);
@@ -332,9 +354,21 @@ export class AiService {
               menu_item: item.name,
             }),
           );
-          const daily = res.data?.data ?? [];
+          const daily = res.data?.data;
+          if (
+            !res.data?.success ||
+            !Array.isArray(daily) ||
+            daily.length !== horizon ||
+            daily.some((point) =>
+              point.menu_item !== item.name ||
+              !Number.isFinite(point.predicted_demand) ||
+              point.predicted_demand < 0,
+            )
+          ) {
+            throw new ServiceUnavailableException(`Incomplete demand forecast for ${item.name}.`);
+          }
           const totalPredictedDemand = Number(
-            daily.reduce((s, d) => s + Number(d.predicted_demand || 0), 0).toFixed(2),
+            daily.reduce((s, d) => s + d.predicted_demand, 0).toFixed(2),
           );
           const price = Number(item.price || 0);
           return {
@@ -347,16 +381,12 @@ export class AiService {
             expectedRevenue: Number((totalPredictedDemand * price).toFixed(2)),
             daily,
           };
-        } catch {
-          return null;
+        } catch (error) {
+          if (error instanceof ServiceUnavailableException) throw error;
+          throw new ServiceUnavailableException(`Demand forecast unavailable for ${item.name}.`);
         }
       }),
     );
-
-    const items = results.filter((r): r is NonNullable<typeof r> => r !== null);
-    if (!items.length && menuItems.length) {
-      throw new ServiceUnavailableException('Unable to connect to Demand Forecasting ML Service.');
-    }
 
     return {
       success: true,

@@ -67,6 +67,12 @@ export class InventoryController {
     return this.inventory.listMovements(id);
   }
 
+  @Get('receipts')
+  @RequirePermissions('INVENTORY_MANAGE')
+  listReceipts() {
+    return this.inventory.listReceipts();
+  }
+
   @Get('receipts/:id')
   @RequirePermissions('INVENTORY_MANAGE')
   receipt(@Param('id', new ParseUUIDPipe()) id: string) {

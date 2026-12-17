@@ -73,19 +73,19 @@ export default function OrderStatusScreen() {
     isRefetching,
     refetch,
   } = useQuery({
-    queryKey: queryKeys.orders.byTable(tableId ?? ''),
-    queryFn: () => orderService.getByTable(tableId!),
-    enabled: Boolean(tableId),
+    queryKey: orderId ? queryKeys.orders.byId(orderId) : queryKeys.orders.byTable(tableId ?? ''),
+    queryFn: () => orderId ? orderService.getById(orderId) : orderService.getByTable(tableId!),
+    enabled: Boolean(orderId || tableId),
     refetchInterval: 2000,
   })
 
   const refreshOrder = useCallback(() => {
-    void refetch()
-  }, [refetch])
+    if (orderId || tableId) void refetch()
+  }, [refetch, orderId, tableId])
 
   // Listen for order updates through Socket.IO.
   useEffect(() => {
-    if (!tableId) return
+    if (!tableId || !process.env.EXPO_PUBLIC_SOCKET_URL?.trim()) return
 
     const socket = getSocket()
 
@@ -100,7 +100,7 @@ export default function OrderStatusScreen() {
     }
   }, [tableId, refreshOrder])
 
-  const orderItems = order?.items ?? []
+  const orderItems = order?.orderItems ?? []
   const orderStatus = order?.status ?? 'CREATED'
   const currentRank = statusRank[orderStatus] ?? 0
 
@@ -281,7 +281,7 @@ export default function OrderStatusScreen() {
 
                   <View style={styles.itemStatusBadge}>
                     <Text style={styles.itemStatusText}>
-                      {getStatusLabel(item.status)}
+                      {getStatusLabel(item.itemStatus)}
                     </Text>
                   </View>
                 </View>

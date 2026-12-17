@@ -1,13 +1,13 @@
-// @ts-nocheck
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronRight, X } from 'lucide-react-native'
 import { type Locale } from '../../../i18n/translations'
 import { analyticsService, type DemandForecastItem } from '@/services/modules/analyticsService'
 import { cardShadow, copy, Panel, ScreenFrame, Stat, styles, Tag } from './shared'
+import { DATASET_DATE, forecastErrorMessage, useForecastDate } from './useForecastDate'
 
 type ForecastHorizon = 0 | 1 | 2
 
@@ -31,13 +31,10 @@ function DetailDrawer({
   onClose: () => void
 }) {
   const h = dish.history30 ?? []
-  const weekBuckets = [
-    h.slice(0, 7).reduce((a, b) => a + b, 0),
-    h.slice(7, 14).reduce((a, b) => a + b, 0),
-    h.slice(14, 21).reduce((a, b) => a + b, 0),
-    h.slice(21, 30).reduce((a, b) => a + b, 0),
-  ]
-  const maxBucket = Math.max(1, ...weekBuckets, dish.totalPredictedDemand)
+  const weekBuckets = Array.from({ length: Math.ceil(h.length / 7) }, (_, week) =>
+    h.slice(week * 7, (week + 1) * 7).reduce((sum, quantity) => sum + quantity, 0),
+  )
+  const maxBucket = Math.max(1, ...weekBuckets)
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={onClose}>
@@ -66,7 +63,7 @@ function DetailDrawer({
             {weekBuckets.map((value, index) => (
               <View key={index} style={drawer.barRow}>
                 <Text style={drawer.barLabel}>
-                  {[copy(locale, 'Week 1', 'Tuần 1'), copy(locale, 'Week 2', 'Tuần 2'), copy(locale, 'Week 3', 'Tuần 3'), copy(locale, 'Week 4', 'Tuần 4')][index]}
+                  {copy(locale, 'Week', 'Tuần')} {index + 1}
                 </Text>
                 <View style={drawer.track}>
                   <View
@@ -82,7 +79,7 @@ function DetailDrawer({
           </Panel>
 
           <Panel title={copy(locale, 'Daily XGBoost Breakdown', 'Chi tiết dự báo từng ngày')}>
-            {(dish.daily ?? []).slice(0, 14).map((d) => (
+            {dish.daily.map((d) => (
               <View key={d.date} style={drawer.barRow}>
                 <Text style={drawer.barLabel}>{d.date}</Text>
                 <View style={drawer.track}>
@@ -107,9 +104,7 @@ function DetailDrawer({
 }
 
 export function DemandForecastingScreen({ locale, horizon = 0 }: { locale: Locale; horizon?: ForecastHorizon }) {
-  const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), [])
-  const [startDate, setStartDate] = useState('2026-01-01')
-  const [draftDate, setDraftDate] = useState('2026-01-01')
+  const { startDate, draftDate, setDraftDate, todayIso, applyDate, dateError } = useForecastDate(locale)
   const [selected, setSelected] = useState<DemandForecastItem | null>(null)
   const [hovered, setHovered] = useState<string | null>(null)
   const compact = useWindowDimensions().width <= 620
@@ -117,19 +112,14 @@ export function DemandForecastingScreen({ locale, horizon = 0 }: { locale: Local
   const horizonDays = HORIZON_DAYS[horizon] ?? 1
 
   const demandQuery = useQuery({
+    retry: false,
     queryKey: ['ai', 'demand-forecast', startDate, horizonDays],
     queryFn: () => analyticsService.getDemandForecast(startDate, horizonDays),
   })
 
   const items = demandQuery.data?.items ?? []
-  const totalUnits = useMemo(
-    () => items.reduce((sum, item) => sum + Number(item.totalPredictedDemand || 0), 0),
-    [items],
-  )
-  const totalRevenue = useMemo(
-    () => items.reduce((sum, item) => sum + Number(item.expectedRevenue || 0), 0),
-    [items],
-  )
+  const totalUnits = items.reduce((sum, item) => sum + item.totalPredictedDemand, 0)
+  const totalRevenue = items.reduce((sum, item) => sum + item.expectedRevenue, 0)
 
   const periodLabel =
     horizon === 0
@@ -138,10 +128,8 @@ export function DemandForecastingScreen({ locale, horizon = 0 }: { locale: Local
         ? copy(locale, 'Weekly (7 Days)', 'Theo tuần (7 ngày)')
         : copy(locale, 'Monthly (30 Days)', 'Theo tháng (30 ngày)')
 
-  const applyDate = () => {
-    if (/^\d{4}-\d{2}-\d{2}$/.test(draftDate.trim())) {
-      setStartDate(draftDate.trim())
-    }
+  const runForecast = (date: string) => {
+    applyDate(date, demandQuery.refetch)
   }
 
   return (
@@ -164,44 +152,39 @@ export function DemandForecastingScreen({ locale, horizon = 0 }: { locale: Local
       >
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
           <TextInput value={draftDate} onChangeText={setDraftDate} placeholder="YYYY-MM-DD" style={mobile.dateInput} />
-          <Pressable onPress={applyDate} style={mobile.applyBtn}>
+          <Pressable onPress={() => runForecast(draftDate)} style={mobile.applyBtn}>
             <Text style={mobile.applyBtnText}>{copy(locale, 'Run Forecast', 'Chạy dự báo')}</Text>
           </Pressable>
           <Pressable
-            onPress={() => {
-              setDraftDate('2026-01-01')
-              setStartDate('2026-01-01')
-            }}
-            style={[mobile.quickBtn, startDate === '2026-01-01' && mobile.quickBtnActive]}
+            onPress={() => runForecast(DATASET_DATE)}
+            style={[mobile.quickBtn, startDate === DATASET_DATE && mobile.quickBtnActive]}
           >
-            <Text style={mobile.quickBtnText}>2026-01-01 (Dataset)</Text>
+            <Text style={mobile.quickBtnText}>{DATASET_DATE} (Dataset)</Text>
           </Pressable>
           <Pressable
-            onPress={() => {
-              setDraftDate(todayIso)
-              setStartDate(todayIso)
-            }}
+            onPress={() => runForecast(todayIso)}
             style={[mobile.quickBtn, startDate === todayIso && mobile.quickBtnActive]}
           >
             <Text style={mobile.quickBtnText}>{copy(locale, 'Today', 'Hôm nay')} ({todayIso})</Text>
           </Pressable>
         </View>
+        {dateError ? <Text style={mobile.errorText}>{dateError}</Text> : null}
       </Panel>
 
       <View style={styles.statGrid}>
         <Stat
           label={copy(locale, 'Forecasted portions', 'Sản lượng dự báo')}
-          value={number(totalUnits)}
+          value={demandQuery.isSuccess ? number(totalUnits) : '—'}
           detail={periodLabel}
         />
         <Stat
           label={copy(locale, 'Expected revenue', 'Doanh thu dự kiến')}
-          value={money(totalRevenue)}
+          value={demandQuery.isSuccess ? money(totalRevenue) : '—'}
           detail={copy(locale, 'Forecast quantity × menu price', 'Sản lượng dự báo × giá bán')}
         />
         <Stat
           label={copy(locale, 'Menu coverage', 'Phạm vi thực đơn')}
-          value={`${items.length} ${copy(locale, 'dishes', 'món')}`}
+          value={demandQuery.isSuccess ? `${items.length} ${copy(locale, 'dishes', 'món')}` : '—'}
           detail={copy(locale, 'XGBoost demand model', 'Mô hình nhu cầu XGBoost')}
         />
       </View>
@@ -214,15 +197,14 @@ export function DemandForecastingScreen({ locale, horizon = 0 }: { locale: Local
           'Kết quả thực tế từ GET /api/v1/ai/demand-forecast.',
         )}
       >
-        {demandQuery.isLoading ? (
+        {demandQuery.isFetching ? (
           <View style={{ padding: 36, alignItems: 'center' }}>
             <ActivityIndicator color="#FF6B00" />
           </View>
         ) : demandQuery.isError ? (
           <View style={mobile.errorBox}>
             <Text style={mobile.errorText}>
-              {(demandQuery.error as any)?.response?.data?.message ||
-                (demandQuery.error as any)?.message ||
+              {forecastErrorMessage(demandQuery.error, locale) ||
                 copy(locale, 'Unable to load demand forecast from ML service.', 'Không thể kết nối dịch vụ dự báo ML.')}
             </Text>
           </View>

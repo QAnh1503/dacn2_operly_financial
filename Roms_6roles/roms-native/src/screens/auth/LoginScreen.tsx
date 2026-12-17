@@ -96,18 +96,15 @@ export default function LoginScreen() {
     setIsSubmitting(true)
 
     try {
-      if (activeTab === 'login') {
-        await login({
-          phone: normalizedPhone,
-          password,
-        })
-      } else {
+      if (activeTab === 'register') {
         await register({
           fullName: fullName.trim(),
           phone: normalizedPhone,
           password,
         })
+        setActiveTab('login')
       }
+      await login({ phone: normalizedPhone, password })
 
       // RootNavigator tự chuyển màn hình dựa trên trạng thái Auth Store.
     } catch (error) {

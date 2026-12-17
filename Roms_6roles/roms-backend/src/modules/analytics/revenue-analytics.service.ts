@@ -9,7 +9,7 @@ import {
   PaymentStatus,
 } from '../../generated/prisma/enums.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
-import { DateRangeQueryDto } from './dto/date-range-query.dto.js';
+import { DateRangeQueryDto, HistoricalReportQueryDto } from './dto/date-range-query.dto.js';
 import {
   CategoryRevenueItemDto,
   DishSalesItemDto,
@@ -26,7 +26,7 @@ import {
 } from './dto/revenue-trends.dto.js';
 import { RevenueTrendsQueryDto, TrendInterval } from './dto/revenue-trends-query.dto.js';
 import { SalesBreakdownQueryDto } from './dto/sales-breakdown-query.dto.js';
-import { ParsedDateRange, parseDateRange, isValidCalendarDate } from './utils/date-range.util.js';
+import { ParsedDateRange, parseDateRange, isValidCalendarDate, rangeWithLatestActivity } from './utils/date-range.util.js';
 import { BadRequestException } from '@nestjs/common';
 
 // ---------------------------------------------------------------------------
@@ -230,9 +230,33 @@ export class RevenueAnalyticsService {
    * - Preceding comparison window is queried dynamically against PostgreSQL.
    */
   async getRevenueOverview(
-    query: DateRangeQueryDto,
+    query: HistoricalReportQueryDto,
   ): Promise<RevenueOverviewResponseDto> {
-    const range = this.validateDateRange(query);
+    let range = this.validateDateRange(query);
+    if (query.dateMode === 'latest') {
+      const beforeEnd = { lt: range.endExclusiveUtc };
+      const [payment, refund, executed] = await Promise.all([
+        this.prisma.payment.findFirst({
+          where: { createdAt: beforeEnd, status: { in: [PaymentStatus.SUCCESS, PaymentStatus.REFUNDED] } },
+          orderBy: { createdAt: 'desc' },
+          select: { createdAt: true },
+        }),
+        this.prisma.refund.findFirst({
+          where: { createdAt: beforeEnd },
+          orderBy: { createdAt: 'desc' },
+          select: { createdAt: true },
+        }),
+        this.prisma.refundRequest.findFirst({
+          where: { status: 'EXECUTED', executedAt: beforeEnd },
+          orderBy: { executedAt: 'desc' },
+          select: { executedAt: true },
+        }),
+      ]);
+      const latest = [payment?.createdAt, refund?.createdAt, executed?.executedAt]
+        .filter((date): date is Date => date != null)
+        .sort((a, b) => b.getTime() - a.getTime())[0];
+      range = rangeWithLatestActivity(range, latest);
+    }
     const zero = new Prisma.Decimal(0);
 
     // 1. Fetch current-period bills independently

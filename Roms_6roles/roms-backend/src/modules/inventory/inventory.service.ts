@@ -107,6 +107,25 @@ export class InventoryService {
     });
   }
 
+  async listReceipts() {
+    const receipts = await this.prisma.stockReceipt.findMany({
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: {
+        id: true, receiptCode: true, supplierName: true, totalCost: true, createdAt: true,
+        manager: { select: { fullName: true } },
+        details: { select: {
+          id: true, inventoryItemId: true, quantity: true, unitPrice: true,
+          inventoryItem: { select: { itemName: true, unit: true } },
+        } },
+      },
+    });
+    return receipts.map(({ manager, details, ...receipt }) => ({
+      ...receipt,
+      managerName: manager.fullName,
+      details: details.map(({ inventoryItem, ...detail }) => ({ ...detail, ...inventoryItem })),
+    }));
+  }
+
   async receipt(id: string) {
     const receipt = await this.prisma.stockReceipt.findUnique({
       where: { id }, include: { details: { include: {

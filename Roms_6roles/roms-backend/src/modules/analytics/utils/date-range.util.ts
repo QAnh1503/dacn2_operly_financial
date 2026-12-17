@@ -154,6 +154,18 @@ export function parseDateRange(
   };
 }
 
+export function rangeWithLatestActivity(
+  range: ParsedDateRange,
+  latest: Date | undefined,
+): ParsedDateRange {
+  if (!latest || latest >= range.startUtc) return range;
+
+  // Operational timestamps already encode the Vietnam calendar in their UTC fields.
+  const start = new Date(latest);
+  start.setUTCDate(start.getUTCDate() - range.durationDays + 1);
+  return parseDateRange(formatDateIso(start), formatDateIso(latest), range.timezone);
+}
+
 function formatDateIso(d: Date): string {
   const y = d.getUTCFullYear();
   const m = String(d.getUTCMonth() + 1).padStart(2, '0');

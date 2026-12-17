@@ -104,6 +104,9 @@ export const inventoryService = {
   getMovements: (id: string) =>
     apiClient.get<StockMovement[]>(`/inventory/items/${id}/movements`).then((r) => (Array.isArray(r.data) ? r.data : [])),
 
+  getReceipts: () =>
+    apiClient.get<StockReceipt[]>('/inventory/receipts').then((r) => r.data),
+
   create: (payload: CreateInventoryPayload) =>
     apiClient.post<any>('/inventory/items', payload).then((r) => normalizeItem(r.data)),
 

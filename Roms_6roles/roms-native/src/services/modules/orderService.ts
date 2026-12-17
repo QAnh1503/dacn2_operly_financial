@@ -5,7 +5,19 @@ import type {
   AddOrderItemsPayload,
   ProcessPaymentPayload,
   KitchenOrderItem,
+  OrderItemStatus,
 } from '@/types/order.types'
+
+type OrderDetail = Pick<Order, 'id' | 'orderCode' | 'status'> & {
+  totalAmount: string
+  session: { table: { id: string } }
+  orderItems: {
+    id: string
+    quantity: number
+    itemStatus: OrderItemStatus
+    menuItem: { name: string }
+  }[]
+}
 
 function toOrderList(payload: unknown): Order[] {
   if (Array.isArray(payload)) return payload as Order[]
@@ -23,14 +35,21 @@ export const orderService = {
   create: (payload: CreateOrderPayload) =>
     apiClient.post<Order>('/orders', payload).then((r) => r.data),
 
-  createCustomerOrder: (payload: CreateOrderPayload) =>
-    apiClient.post<Order>('/customer/orders', payload).then((r) => r.data),
+  resolveCustomerQr: (qrToken: string) =>
+    apiClient.post<{ table: { id: string }; session: { id: string } }>(
+      '/customer/qr/resolve', { qrToken },
+    ).then((r) => r.data),
+
+  createCustomerOrder: (payload: Pick<CreateOrderPayload, 'items'> & { qrToken: string; sessionId: string }) =>
+    apiClient.post<OrderDetail>('/customer/orders', payload).then((r) => r.data),
 
   getByTable: (tableId: string) =>
-    apiClient.get<Order>(`/orders/table/${tableId}/active`).then((r) => r.data),
+    apiClient.get<OrderDetail[]>('/orders').then(({ data }) =>
+      data.find((order) => order.session.table.id === tableId &&
+        order.status !== 'COMPLETED' && order.status !== 'CANCELLED') ?? null),
 
   getById: (id: string) =>
-    apiClient.get<Order>(`/orders/${id}`).then((r) => r.data),
+    apiClient.get<OrderDetail>(`/orders/${id}`).then((r) => r.data),
 
   addItems: (orderId: string, payload: AddOrderItemsPayload) =>
     apiClient.post<Order>(`/orders/${orderId}/items`, payload).then((r) => r.data),

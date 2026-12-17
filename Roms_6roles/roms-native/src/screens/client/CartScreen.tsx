@@ -48,9 +48,10 @@ export default function CartScreen() {
 
   // Lấy tableId được truyền từ màn hình QR / bàn ăn.
   const tableId = route.params?.tableId
+  const qrToken = route.params?.qrToken
 
   // Khách đặt món trước và khách gọi món tại bàn.
-  const isDineIn = Boolean(tableId && tableId !== 'demo')
+  const isDineIn = Boolean(qrToken || (tableId && tableId !== 'demo'))
 
   // Tính tiền.
   const subtotal = useMemo(
@@ -89,8 +90,18 @@ export default function CartScreen() {
     try {
       setIsSubmitting(true)
 
-      const order = await orderService.create({
-        tableId,
+      if (!qrToken) {
+        setSubmitError(t('Vui lòng quét lại mã QR tại bàn.', 'Please scan the QR code on your table again.'))
+        return
+      }
+      const { table, session } = await orderService.resolveCustomerQr(qrToken)
+      if (tableId && table.id !== tableId) {
+        setSubmitError(t('Mã QR không khớp với bàn đã chọn.', 'The QR code does not match the selected table.'))
+        return
+      }
+      const order = await orderService.createCustomerOrder({
+        qrToken,
+        sessionId: session.id,
         items: items.map(({ menuItem, quantity }) => ({
           menuItemId: menuItem.id,
           quantity,
@@ -101,7 +112,7 @@ export default function CartScreen() {
       clearCart()
 
       navigation.navigate(ROUTES.CLIENT.ORDER_STATUS, {
-        tableId,
+        tableId: table.id,
         orderId: order.id,
       })
     } catch (error: any) {
