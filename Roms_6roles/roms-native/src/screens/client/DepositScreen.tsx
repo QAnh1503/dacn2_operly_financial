@@ -205,24 +205,27 @@ export default function DepositScreen() {
           ? noteParts.join(' ')
           : undefined
 
-      const itemsPayload = (bookingData.items || []).map((item) => ({
+      if (reservationDateTime.getTime() <= Date.now()) {
+        setErrorMessage(
+          t(
+            'Thời gian đặt bàn phải ở tương lai. Vui lòng quay lại chọn giờ khác.',
+            'Reservation time must be in the future. Please select a later time.',
+          ),
+        )
+        setIsSubmitting(false)
+        return
+      }
+
+      const preOrderItems = (bookingData.items || []).map((item) => ({
         menuItemId: item.menuItem.id,
         quantity: item.quantity,
-        unitPrice: Number(item.menuItem.price),
-        notes: item.notes || undefined,
       }))
 
-      const payload: CreateReservationPayload = {
-        items: itemsPayload.length > 0
-          ? itemsPayload
-          : undefined,
-        guestName,
-        guestPhone,
+      const payload: any = {
+        ...(preOrderItems.length > 0 ? { preOrderItems } : {}),
         partySize: bookingData.partySize || 2,
         reservationTime: reservationDateTime.toISOString(),
-        specialRequest: combinedNotes,
-        depositAmount,
-        depositStatus: depositAmount > 0 ? 'PAID' : 'PENDING',
+        ...(combinedNotes ? { specialRequest: combinedNotes } : {}),
       }
 
       const response = await reservationService.create(payload)

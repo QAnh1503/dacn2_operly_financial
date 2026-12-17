@@ -1,10 +1,10 @@
 import { Module } from '@nestjs/common';
-import { GatewaysModule } from '../../gateways/gateways.module';
-import { InventoryController } from './inventory.controller';
-import { InventoryService } from './inventory.service';
+import { AuthModule } from '../../auth/auth.module.js';
+import { InventoryController } from './inventory.controller.js';
+import { InventoryService } from './inventory.service.js';
 
 @Module({
-  imports: [GatewaysModule],
+  imports: [AuthModule],
   controllers: [InventoryController],
   providers: [InventoryService],
 })

@@ -1,7 +1,8 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Pressable, Text, TextInput, View } from '../../../lib/native'
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import Svg, { G, Line, Rect, Text as SvgText } from 'react-native-svg'
 import type { Locale } from '../../../i18n/translations'
 import { copy, Panel, ScreenFrame, Stat, styles, Tag } from './shared'
 import { AuthPromptPanel } from '../../../components/AuthPromptPanel'
@@ -42,11 +43,7 @@ const parseDate = (value: string) => {
   const month = Number(match[2])
   const day = Number(match[3])
   const date = new Date(Date.UTC(year, month - 1, day))
-  if (
-    date.getUTCFullYear() !== year ||
-    date.getUTCMonth() !== month - 1 ||
-    date.getUTCDate() !== day
-  ) {
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
     return null
   }
   return date
@@ -144,18 +141,11 @@ export function RevenueAnalyticsScreen({ locale }: { locale: Locale }) {
   }, [validStartDate, validEndDate, comparisonYear, granularity, reloadTick])
 
   const resolvedError = genericError
-    ? copy(
-        locale,
-        'Failed to load revenue analytics data from the backend.',
-        'Không thể tải dữ liệu phân tích doanh thu từ backend.',
-      )
+    ? copy(locale, 'Failed to load revenue analytics data from the backend.', 'Không thể tải dữ liệu phân tích doanh thu từ backend.')
     : error
 
   const allDishes = useMemo(() => breakdown?.dishSales.topSellers ?? [], [breakdown])
-  const dishesByRevenue = useMemo(
-    () => [...allDishes].sort((a, b) => b.grossRevenue - a.grossRevenue),
-    [allDishes],
-  )
+  const dishesByRevenue = useMemo(() => [...allDishes].sort((a, b) => b.grossRevenue - a.grossRevenue), [allDishes])
   const categories = useMemo(() => {
     const names = breakdown?.categoryBreakdown.categories.map((c) => c.categoryName) ?? []
     return ['All', ...names]
@@ -168,21 +158,12 @@ export function RevenueAnalyticsScreen({ locale }: { locale: Locale }) {
   }, [categories, category])
 
   const filtered = useMemo(
-    () =>
-      dishesByRevenue.filter(
-        (dish) => category === 'All' || (dish.categoryName || 'Uncategorized') === category,
-      ),
+    () => dishesByRevenue.filter((dish) => category === 'All' || (dish.categoryName || 'Uncategorized') === category),
     [dishesByRevenue, category],
   )
 
-  const bestThree = useMemo(
-    () => (breakdown?.dishSales.topSellers ?? []).slice(0, 3),
-    [breakdown],
-  )
-  const lowestThree = useMemo(
-    () => (breakdown?.dishSales.bottomSellers ?? []).slice(0, 3),
-    [breakdown],
-  )
+  const bestThree = useMemo(() => (breakdown?.dishSales.topSellers ?? []).slice(0, 3), [breakdown])
+  const lowestThree = useMemo(() => (breakdown?.dishSales.bottomSellers ?? []).slice(0, 3), [breakdown])
   const highest = dishesByRevenue[0] ?? null
   const lowest = dishesByRevenue.length > 0 ? dishesByRevenue[dishesByRevenue.length - 1] : null
   const total = overview?.collected.netCollectedRevenue ?? 0
@@ -210,16 +191,9 @@ export function RevenueAnalyticsScreen({ locale }: { locale: Locale }) {
   const maxBarWidth = granularity === 'Daily' ? 14 : 44
   const minimumBarGap = granularity === 'Daily' ? 6 : 24
   const safeTrendLen = Math.max(1, trend.length)
-  const barWidth = Math.min(
-    maxBarWidth,
-    Math.max(4, (620 - minimumBarGap * Math.max(0, safeTrendLen - 1)) / safeTrendLen),
-  )
-  const chartGap =
-    safeTrendLen > 1
-      ? Math.max(minimumBarGap, (620 - barWidth * safeTrendLen) / (safeTrendLen - 1))
-      : 0
-  const chartX = (index: number) =>
-    42 + (trend.length === 1 ? (620 - barWidth) / 2 : index * (barWidth + chartGap))
+  const barWidth = Math.min(maxBarWidth, Math.max(4, (620 - minimumBarGap * Math.max(0, safeTrendLen - 1)) / safeTrendLen))
+  const chartGap = safeTrendLen > 1 ? Math.max(minimumBarGap, (620 - barWidth * safeTrendLen) / (safeTrendLen - 1)) : 0
+  const chartX = (index: number) => 42 + (trend.length === 1 ? (620 - barWidth) / 2 : index * (barWidth + chartGap))
   const labelStep = trend.length <= 15 ? 1 : trend.length <= 22 ? 2 : 3
 
   const monthly = useMemo(() => {
@@ -238,9 +212,7 @@ export function RevenueAnalyticsScreen({ locale }: { locale: Locale }) {
 
   const hoveredPoint = hoveredBar === null ? null : trend[hoveredBar]
   const tooltipWidth = granularity === 'Daily' ? 140 : 220
-  const tooltipX = hoveredPoint
-    ? Math.max(8, Math.min(692 - tooltipWidth, chartX(hoveredPoint.index) + barWidth / 2 - tooltipWidth / 2))
-    : 8
+  const tooltipX = hoveredPoint ? Math.max(8, Math.min(692 - tooltipWidth, chartX(hoveredPoint.index) + barWidth / 2 - tooltipWidth / 2)) : 8
 
   const updateStartDate = (value: string) => {
     setStartDate(value)
@@ -277,17 +249,14 @@ export function RevenueAnalyticsScreen({ locale }: { locale: Locale }) {
   const renderRankedList = (items: DishSalesItemDto[], lowestList = false) => {
     const cardKey = lowestList ? 'lowest-sellers' : 'best-sellers'
     return (
-      <View
-        onMouseEnter={() => setHoveredCard(cardKey)}
-        onMouseLeave={() => setHoveredCard(null)}
+      <Pressable
+        accessibilityRole="none"
+        onHoverIn={() => setHoveredCard(cardKey)}
+        onHoverOut={() => setHoveredCard(null)}
         style={[ui.sellerCard, hoveredCard === cardKey ? ui.cardHover : null]}
       >
         <Text style={[ui.rankHeading, { color: lowestList ? '#A35B29' : '#21834A' }]}>
-          {copy(
-            locale,
-            lowestList ? 'Top 3 Lowest Sellers' : 'Top 3 Best Sellers',
-            lowestList ? '3 món bán chậm nhất' : '3 món bán chạy nhất',
-          )}
+          {copy(locale, lowestList ? 'Top 3 Lowest Sellers' : 'Top 3 Best Sellers', lowestList ? '3 món bán chậm nhất' : '3 món bán chạy nhất')}
         </Text>
         {items.length === 0 ? (
           <Text style={[styles.muted, { paddingVertical: 14 }]}>
@@ -304,10 +273,11 @@ export function RevenueAnalyticsScreen({ locale }: { locale: Locale }) {
                 ? ui.bestGreenBadge
                 : ui.bestOrangeBadge
             return (
-              <View
+              <Pressable
                 key={dish.menuItemId}
-                onMouseEnter={() => setHoveredRankRow(rowKey)}
-                onMouseLeave={() => setHoveredRankRow(null)}
+                accessibilityRole="none"
+                onHoverIn={() => setHoveredRankRow(rowKey)}
+                onHoverOut={() => setHoveredRankRow(null)}
                 style={[ui.rankRow, hoveredRankRow === rowKey ? ui.rankRowHover : null]}
               >
                 <Text style={ui.rankNumber}>#{index + 1}</Text>
@@ -320,11 +290,11 @@ export function RevenueAnalyticsScreen({ locale }: { locale: Locale }) {
                 <Text style={[ui.unitsBadge, badgeStyle]}>
                   {dish.quantitySold.toLocaleString()} {copy(locale, 'units', 'đơn vị')}
                 </Text>
-              </View>
+              </Pressable>
             )
           })
         )}
-      </View>
+      </Pressable>
     )
   }
 
@@ -332,11 +302,7 @@ export function RevenueAnalyticsScreen({ locale }: { locale: Locale }) {
     <ScreenFrame
       locale={locale}
       title="Revenue Analytics"
-      subtitle={copy(
-        locale,
-        'Historical revenue performance and menu item contribution',
-        'Hiệu suất doanh thu lịch sử và đóng góp theo món ăn',
-      )}
+      subtitle={copy(locale, 'Historical revenue performance and menu item contribution', 'Hiệu suất doanh thu lịch sử và đóng góp theo món ăn')}
     >
       <View style={ui.controlBar}>
         <View style={ui.dateControl}>
@@ -360,30 +326,29 @@ export function RevenueAnalyticsScreen({ locale }: { locale: Locale }) {
           />
         </View>
         <View style={ui.granularityWrap}>
-          <Text style={ui.controlLabel}>
-            {copy(locale, 'Trend Granularity', 'Độ chi tiết xu hướng')}
-          </Text>
+          <Text style={ui.controlLabel}>{copy(locale, 'Trend Granularity', 'Độ chi tiết xu hướng')}</Text>
           <View style={ui.pills}>
-            {(['Daily', 'Weekly'] as Granularity[]).map((item) => (
-              <Text
-                key={item}
-                accessibilityRole="button"
-                accessibilityState={{ selected: granularity === item }}
-                onPress={() => setGranularity(item)}
-                style={[ui.pill, granularity === item ? ui.pillSelected : null]}
-              >
-                {copy(locale, item, item === 'Daily' ? 'Hàng ngày' : 'Hàng tuần')}
-              </Text>
-            ))}
+            {(['Daily', 'Weekly'] as Granularity[]).map((item) => {
+              const selected = granularity === item
+              return (
+                <Pressable
+                  key={item}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  onPress={() => setGranularity(item)}
+                  style={[ui.pill, selected ? ui.pillSelected : null]}
+                >
+                  <Text style={[ui.pillText, selected ? ui.pillSelectedText : null]}>
+                    {copy(locale, item, item === 'Daily' ? 'Hàng ngày' : 'Hàng tuần')}
+                  </Text>
+                </Pressable>
+              )
+            })}
           </View>
         </View>
         {rangeNotice && (
           <Text accessibilityRole="alert" style={ui.rangeNotice}>
-            {copy(
-              locale,
-              'Maximum selectable range is 31 days (1 month).',
-              'Khoảng thời gian tối đa là 31 ngày (1 tháng).',
-            )}
+            {copy(locale, 'Maximum selectable range is 31 days (1 month).', 'Khoảng thời gian tối đa là 31 ngày (1 tháng).')}
           </Text>
         )}
       </View>
@@ -391,15 +356,8 @@ export function RevenueAnalyticsScreen({ locale }: { locale: Locale }) {
       {authRequired ? (
         <AuthPromptPanel locale={locale} onAuthenticated={reload} />
       ) : resolvedError ? (
-        <Panel
-          title={copy(locale, 'Unable to Load Revenue Analytics', 'Không thể tải phân tích doanh thu')}
-          description={resolvedError}
-        >
-          <Pressable
-            accessibilityRole="button"
-            onPress={reload}
-            style={[styles.action, { alignSelf: 'flex-start' }]}
-          >
+        <Panel title={copy(locale, 'Unable to Load Revenue Analytics', 'Không thể tải phân tích doanh thu')} description={resolvedError}>
+          <Pressable accessibilityRole="button" onPress={reload} style={[styles.action, { alignSelf: 'flex-start' }]}>
             <Text style={styles.actionText}>{copy(locale, 'Retry', 'Thử lại')}</Text>
           </Pressable>
         </Panel>
@@ -416,11 +374,7 @@ export function RevenueAnalyticsScreen({ locale }: { locale: Locale }) {
         </Panel>
       ) : (
         <>
-          {loading ? (
-            <Text style={[styles.muted, { marginBottom: 10 }]}>
-              {copy(locale, 'Refreshing data...', 'Đang cập nhật dữ liệu...')}
-            </Text>
-          ) : null}
+          {loading ? <Text style={[styles.muted, { marginBottom: 10 }]}>{copy(locale, 'Refreshing data...', 'Đang cập nhật dữ liệu...')}</Text> : null}
 
           <View style={ui.summarySection}>
             <View style={ui.kpiGrid}>
@@ -470,64 +424,55 @@ export function RevenueAnalyticsScreen({ locale }: { locale: Locale }) {
               </Text>
             ) : (
               <View style={ui.chartWrap}>
-                <svg
-                  viewBox="0 0 700 245"
-                  width="100%"
-                  height="230"
-                  role="img"
-                  aria-label={copy(locale, 'Historical revenue trend chart', 'Biểu đồ xu hướng doanh thu lịch sử')}
-                >
+                <Svg viewBox="0 0 700 245" width="100%" height={230}>
                   {[45, 95, 145, 195].map((y) => (
-                    <line key={y} x1="38" y1={y} x2="680" y2={y} stroke="#EEF0F3" strokeDasharray="3 5" />
+                    <Line key={y} x1={38} y1={y} x2={680} y2={y} stroke="#EEF0F3" strokeDasharray="3 5" />
                   ))}
                   {trend.map((point, index) => {
                     const x = chartX(index)
                     const height = Math.max(0, (point.value / maxTrend) * 150)
                     return (
-                      <g key={point.index}>
-                        <rect
+                      <G key={point.index}>
+                        <Rect
                           x={x}
                           y={195 - height}
                           width={barWidth}
                           height={height}
-                          rx="6"
+                          rx={6}
                           fill={hoveredBar === index ? '#FF6B00' : '#FFA96B'}
-                          style={{ transition: 'all 160ms ease' }}
                         />
                         {(granularity === 'Weekly' || index % labelStep === 0 || index === trend.length - 1) && (
-                          <text
+                          <SvgText
                             x={x + barWidth / 2}
-                            y="218"
+                            y={218}
                             fill="#9298A3"
-                            fontSize={trend.length > 15 ? '8' : '9'}
+                            fontSize={trend.length > 15 ? 8 : 9}
                             textAnchor="middle"
                           >
                             {granularity === 'Weekly' ? `${copy(locale, 'Week', 'Tuần')} ${index + 1}` : point.label}
-                          </text>
+                          </SvgText>
                         )}
-                        <rect
+                        <Rect
                           x={x - 4}
-                          y="35"
+                          y={35}
                           width={barWidth + 8}
-                          height="162"
+                          height={162}
                           fill="transparent"
-                          style={{ cursor: 'pointer' }}
-                          onMouseEnter={() => setHoveredBar(index)}
-                          onMouseLeave={() => setHoveredBar(null)}
-                          onTouchStart={() => setHoveredBar(index)}
+                          onPress={() => setHoveredBar(hoveredBar === index ? null : index)}
+                          {...({ onMouseEnter: () => setHoveredBar(index), onMouseLeave: () => setHoveredBar(null) } as any)}
                         />
-                      </g>
+                      </G>
                     )
                   })}
                   {hoveredPoint && (
-                    <g pointerEvents="none">
-                      <rect x={tooltipX} y="12" width={tooltipWidth} height="34" rx="9" fill="#0F0F12" />
-                      <text x={tooltipX + tooltipWidth / 2} y="33" textAnchor="middle" fill="#FFFFFF" fontSize="11">
+                    <G>
+                      <Rect x={tooltipX} y={12} width={tooltipWidth} height={34} rx={9} fill="#0F0F12" />
+                      <SvgText x={tooltipX + tooltipWidth / 2} y={33} textAnchor="middle" fill="#FFFFFF" fontSize={11}>
                         {hoveredPoint.label} • {format(hoveredPoint.value)}
-                      </text>
-                    </g>
+                      </SvgText>
+                    </G>
                   )}
-                </svg>
+                </Svg>
               </View>
             )}
           </Panel>
@@ -542,27 +487,13 @@ export function RevenueAnalyticsScreen({ locale }: { locale: Locale }) {
           >
             {!hasMonthlyRevenue ? (
               <Text style={[styles.muted, { paddingVertical: 24, textAlign: 'center' }]}>
-                {copy(
-                  locale,
-                  `No monthly revenue recorded for ${comparisonYear}.`,
-                  `Không có doanh thu hàng tháng nào được ghi nhận cho năm ${comparisonYear}.`,
-                )}
+                {copy(locale, `No monthly revenue recorded for ${comparisonYear}.`, `Không có doanh thu hàng tháng nào được ghi nhận cho năm ${comparisonYear}.`)}
               </Text>
             ) : (
               <View style={ui.monthlyChart}>
-                <svg
-                  viewBox="0 0 700 220"
-                  width="100%"
-                  height="210"
-                  role="img"
-                  aria-label={copy(
-                    locale,
-                    `Monthly revenue comparison chart for ${comparisonYear}`,
-                    `Biểu đồ so sánh doanh thu hàng tháng năm ${comparisonYear}`,
-                  )}
-                >
+                <Svg viewBox="0 0 700 220" width="100%" height={210}>
                   {[45, 95, 145, 190].map((y) => (
-                    <line key={y} x1="35" y1={y} x2="680" y2={y} stroke="#EEF0F3" strokeDasharray="3 5" />
+                    <Line key={y} x1={35} y1={y} x2={680} y2={y} stroke="#EEF0F3" strokeDasharray="3 5" />
                   ))}
                   {monthly.map((value, index) => {
                     const bw = 24
@@ -571,66 +502,46 @@ export function RevenueAnalyticsScreen({ locale }: { locale: Locale }) {
                     const height = Math.max(0, (value / peakRevenue) * 145)
                     const prev = index > 0 ? monthly[index - 1] : 0
                     const growth = index === 0 || prev <= 0 ? null : ((value - prev) / prev) * 100
+                    const boxX = Math.min(530, Math.max(8, x - 45))
                     return (
-                      <g key={index}>
-                        <rect
+                      <G key={index}>
+                        <Rect
                           x={x}
                           y={190 - height}
                           width={bw}
                           height={height}
-                          rx="4"
-                          fill={
-                            selectedMonth === index
-                              ? '#FF6B00'
-                              : hoveredMonth === index
-                                ? '#FF9A50'
-                                : '#E7E9ED'
-                          }
-                          style={{ transition: 'fill 160ms ease' }}
+                          rx={4}
+                          fill={selectedMonth === index ? '#FF6B00' : hoveredMonth === index ? '#FF9A50' : '#E7E9ED'}
                         />
-                        <text x={x + bw / 2} y="210" fill="#9298A3" fontSize="9" textAnchor="middle">
+                        <SvgText x={x + bw / 2} y={210} fill="#9298A3" fontSize={9} textAnchor="middle">
                           {monthName(index)}
-                        </text>
-                        <rect
+                        </SvgText>
+                        <Rect
                           x={x - 3}
-                          y="30"
+                          y={30}
                           width={bw + 6}
-                          height="162"
+                          height={162}
                           fill="transparent"
-                          style={{ cursor: 'pointer' }}
-                          onMouseEnter={() => setHoveredMonth(index)}
-                          onMouseLeave={() => setHoveredMonth(null)}
-                          onTouchStart={() => setHoveredMonth(index)}
+                          onPress={() => setHoveredMonth(hoveredMonth === index ? null : index)}
+                          {...({ onMouseEnter: () => setHoveredMonth(index), onMouseLeave: () => setHoveredMonth(null) } as any)}
                         />
                         {hoveredMonth === index && (
-                          <g pointerEvents="none">
-                            <rect x={Math.min(530, Math.max(8, x - 45))} y="12" width="142" height="38" rx="8" fill="#0F0F12" />
-                            <text
-                              x={Math.min(530, Math.max(8, x - 45)) + 71}
-                              y="28"
-                              textAnchor="middle"
-                              fill="#fff"
-                              fontSize="9"
-                            >
+                          <G>
+                            <Rect x={boxX} y={12} width={142} height={38} rx={8} fill="#0F0F12" />
+                            <SvgText x={boxX + 71} y={28} textAnchor="middle" fill="#fff" fontSize={9}>
                               {monthName(index)} {comparisonYear} · ₫{value.toFixed(1)}M
-                            </text>
-                            <text
-                              x={Math.min(530, Math.max(8, x - 45)) + 71}
-                              y="42"
-                              textAnchor="middle"
-                              fill="#FF9A50"
-                              fontSize="8"
-                            >
+                            </SvgText>
+                            <SvgText x={boxX + 71} y={42} textAnchor="middle" fill="#FF9A50" fontSize={8}>
                               {growth === null
                                 ? copy(locale, 'Baseline', 'Mốc cơ sở')
                                 : `${growth >= 0 ? '+' : ''}${growth.toFixed(1)}% MoM`}
-                            </text>
-                          </g>
+                            </SvgText>
+                          </G>
                         )}
-                      </g>
+                      </G>
                     )
                   })}
-                </svg>
+                </Svg>
               </View>
             )}
           </Panel>
@@ -648,18 +559,24 @@ export function RevenueAnalyticsScreen({ locale }: { locale: Locale }) {
             )}`}
           >
             <View style={ui.categoryPills}>
-              {categories.map((item) => (
-                <Text
-                  key={item}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: category === item }}
-                  onPress={() => setCategory(item)}
-                  style={[ui.categoryPill, category === item ? ui.categoryPillActive : null]}
-                >
-                  {locale === 'VI' ? (categoryVi[item] ?? item) : item}
-                </Text>
-              ))}
+              {categories.map((item) => {
+                const active = category === item
+                return (
+                  <Pressable
+                    key={item}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                    onPress={() => setCategory(item)}
+                    style={[ui.categoryPill, active ? ui.categoryPillActive : null]}
+                  >
+                    <Text style={[ui.categoryPillText, active ? ui.categoryPillActiveText : null]}>
+                      {locale === 'VI' ? (categoryVi[item] ?? item) : item}
+                    </Text>
+                  </Pressable>
+                )
+              })}
             </View>
+
             {filtered.length === 0 ? (
               <Text style={[styles.muted, { paddingVertical: 20, textAlign: 'center' }]}>
                 {copy(
@@ -669,99 +586,93 @@ export function RevenueAnalyticsScreen({ locale }: { locale: Locale }) {
                 )}
               </Text>
             ) : (
-              <View style={ui.tableScroll}>
-                <View style={ui.tableHead}>
-                  <Text style={[ui.th, { width: 42 }]}>{copy(locale, 'Rank', 'Hạng')}</Text>
-                  <Text style={[ui.th, { flex: 2 }]}>{copy(locale, 'Dish Name', 'Tên món')}</Text>
-                  <Text style={[ui.th, { flex: 1 }]}>{copy(locale, 'Category', 'Danh mục')}</Text>
-                  <Text style={[ui.th, { width: 75, textAlign: 'right' }]}>{copy(locale, 'Units Sold', 'Đã bán')}</Text>
-                  <Text style={[ui.th, { width: 90, textAlign: 'right' }]}>{copy(locale, 'Gross Revenue', 'Tổng doanh thu')}</Text>
-                  <Text style={[ui.th, { width: 78, textAlign: 'right' }]}>{copy(locale, 'Avg Price / Unit', 'Giá TB / món')}</Text>
-                  <Text style={[ui.th, { width: 110 }]}>{copy(locale, 'Revenue Share', 'Tỷ trọng')}</Text>
-                  <Text style={[ui.th, { width: 100 }]}>{copy(locale, 'Classification', 'Phân loại')}</Text>
-                </View>
-                {filtered.map((dish, index) => {
-                  const avgUnit = dish.quantitySold > 0 ? dish.grossRevenue / dish.quantitySold : 0
-                  const share = dish.revenueSharePct
-                  const catName = dish.categoryName || 'Uncategorized'
-                  const kind =
-                    bestThree[0] && dish.menuItemId === bestThree[0].menuItemId
-                      ? 'BEST SELLER'
-                      : highest && dish.menuItemId === highest.menuItemId
-                        ? 'TOP DRIVER'
-                        : lowestThree[0] && dish.menuItemId === lowestThree[0].menuItemId
-                          ? 'LOWEST SELLER'
-                          : 'CORE MENU'
-                  const kindVi =
-                    kind === 'BEST SELLER'
-                      ? 'BÁN CHẠY NHẤT'
-                      : kind === 'TOP DRIVER'
-                        ? 'ĐÓNG GÓP CAO'
-                        : kind === 'LOWEST SELLER'
-                          ? 'BÁN CHẬM NHẤT'
-                          : 'THỰC ĐƠN CỐT LÕI'
-                  const tone =
-                    kind === 'BEST SELLER'
-                      ? 'green'
-                      : kind === 'TOP DRIVER'
-                        ? 'orange'
-                        : kind === 'LOWEST SELLER'
-                          ? 'red'
-                          : 'gray'
-                  return (
-                    <View
-                      key={dish.menuItemId}
-                      onMouseEnter={() => setHoveredRow(dish.menuItemId)}
-                      onMouseLeave={() => setHoveredRow(null)}
-                      style={[
-                        ui.tableRow,
-                        {
-                          backgroundColor: hoveredRow === dish.menuItemId ? '#FFF7ED' : '#fff',
-                          borderColor: hoveredRow === dish.menuItemId ? '#FF6B00' : '#F1F2F4',
-                          borderWidth: hoveredRow === dish.menuItemId ? 1 : 0,
-                          borderBottomWidth: 1,
-                          borderRadius: 7,
-                          transition: 'background-color 160ms ease,border-color 160ms ease,transform 160ms ease',
-                          transform: [{ scale: hoveredRow === dish.menuItemId ? 1.004 : 1 }],
-                        },
-                      ]}
-                    >
-                      <Text style={[ui.td, { width: 42, color: '#9298A3' }]}>#{index + 1}</Text>
-                      <View style={{ flex: 2, minWidth: 130 }}>
-                        <Text numberOfLines={1} style={[ui.td, { fontWeight: '700', color: '#22262D' }]}>
-                          {dish.dishName}
-                        </Text>
-                        <Text style={{ fontSize: 8, color: '#9298A3', marginTop: 3 }}>
-                          {copy(locale, 'Unit rank', 'Hạng sản lượng')} #{dish.rank}
-                        </Text>
-                      </View>
-                      <Text numberOfLines={1} style={[ui.td, { flex: 1, color: '#6E7580' }]}>
-                        {locale === 'VI' ? (categoryVi[catName] ?? catName) : catName}
-                      </Text>
-                      <Text style={[ui.td, { width: 75, textAlign: 'right' }]}>
-                        {dish.quantitySold.toLocaleString()}
-                      </Text>
-                      <Text style={[ui.td, { width: 90, textAlign: 'right', fontWeight: '800', color: '#E96500' }]}>
-                        {format(dish.grossRevenue)}
-                      </Text>
-                      <Text style={[ui.td, { width: 78, textAlign: 'right' }]}>
-                        {avgUnit > 0 ? `₫${Math.round(avgUnit / 1000).toLocaleString()}K` : '—'}
-                      </Text>
-                      <View style={{ width: 110, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                        <View style={ui.shareTrack}>
-                          <View style={[ui.shareFill, { width: `${Math.min(100, share * 4)}%` }]} />
+              <ScrollView horizontal showsHorizontalScrollIndicator style={{ width: '100%' }}>
+                <View style={ui.tableScroll}>
+                  <View style={ui.tableHead}>
+                    <Text style={[ui.th, { width: 42, flex: 0 }]}>{copy(locale, 'Rank', 'Hạng')}</Text>
+                    <Text style={[ui.th, { width: 150, flex: 0 }]}>{copy(locale, 'Dish Name', 'Tên món')}</Text>
+                    <Text style={[ui.th, { width: 110, flex: 0 }]}>{copy(locale, 'Category', 'Danh mục')}</Text>
+                    <Text style={[ui.th, { width: 75, flex: 0, textAlign: 'right' }]}>{copy(locale, 'Units Sold', 'Đã bán')}</Text>
+                    <Text style={[ui.th, { width: 90, flex: 0, textAlign: 'right' }]}>{copy(locale, 'Gross Revenue', 'Tổng doanh thu')}</Text>
+                    <Text style={[ui.th, { width: 78, flex: 0, textAlign: 'right' }]}>{copy(locale, 'Avg Price / Unit', 'Giá TB / món')}</Text>
+                    <Text style={[ui.th, { width: 110, flex: 0 }]}>{copy(locale, 'Revenue Share', 'Tỷ trọng')}</Text>
+                    <Text style={[ui.th, { width: 100, flex: 0 }]}>{copy(locale, 'Classification', 'Phân loại')}</Text>
+                  </View>
+
+                  {filtered.map((dish, index) => {
+                    const avgUnit = dish.quantitySold > 0 ? dish.grossRevenue / dish.quantitySold : 0
+                    const share = dish.revenueSharePct
+                    const catName = dish.categoryName || 'Uncategorized'
+                    const kind =
+                      bestThree[0] && dish.menuItemId === bestThree[0].menuItemId
+                        ? 'BEST SELLER'
+                        : highest && dish.menuItemId === highest.menuItemId
+                          ? 'TOP DRIVER'
+                          : lowestThree[0] && dish.menuItemId === lowestThree[0].menuItemId
+                            ? 'LOWEST SELLER'
+                            : 'CORE MENU'
+                    const kindVi =
+                      kind === 'BEST SELLER'
+                        ? 'BÁN CHẠY NHẤT'
+                        : kind === 'TOP DRIVER'
+                          ? 'ĐÓNG GÓP CAO'
+                          : kind === 'LOWEST SELLER'
+                            ? 'BÁN CHẬM NHẤT'
+                            : 'THỰC ĐƠN CỐT LÕI'
+                    const tone = kind === 'BEST SELLER' ? 'green' : kind === 'TOP DRIVER' ? 'orange' : kind === 'LOWEST SELLER' ? 'red' : 'gray'
+                    const isHovered = hoveredRow === dish.menuItemId
+
+                    return (
+                      <Pressable
+                        key={dish.menuItemId}
+                        accessibilityRole="none"
+                        onHoverIn={() => setHoveredRow(dish.menuItemId)}
+                        onHoverOut={() => setHoveredRow(null)}
+                        style={[
+                          ui.tableRow,
+                          {
+                            backgroundColor: isHovered ? '#FFF7ED' : '#fff',
+                            borderColor: isHovered ? '#FF6B00' : '#F1F2F4',
+                            borderWidth: isHovered ? 1 : 0,
+                            borderBottomWidth: 1,
+                            borderRadius: 7,
+                            transform: [{ scale: isHovered ? 1.004 : 1 }],
+                          },
+                        ]}
+                      >
+                        <Text style={[ui.td, { width: 42, flex: 0, color: '#9298A3' }]}>#{index + 1}</Text>
+                        <View style={{ width: 150 }}>
+                          <Text numberOfLines={1} style={[ui.td, { flex: 0, fontWeight: '700', color: '#22262D' }]}>
+                            {dish.dishName}
+                          </Text>
+                          <Text style={{ fontSize: 8, color: '#9298A3', marginTop: 3 }}>
+                            {copy(locale, 'Unit rank', 'Hạng sản lượng')} #{dish.rank}
+                          </Text>
                         </View>
-                        <Text style={{ fontSize: 8, color: '#68707C', width: 28 }}>{share.toFixed(1)}%</Text>
-                      </View>
-                      <View style={{ width: 100 }}>
-                        <Tag tone={tone as 'green' | 'orange' | 'red' | 'gray'}>
-                          {locale === 'VI' ? kindVi : kind}
-                        </Tag>
-                      </View>
-                    </View>
-                  )
-                })}
-              </View>
+                        <Text numberOfLines={1} style={[ui.td, { width: 110, flex: 0, color: '#6E7580' }]}>
+                          {locale === 'VI' ? (categoryVi[catName] ?? catName) : catName}
+                        </Text>
+                        <Text style={[ui.td, { width: 75, flex: 0, textAlign: 'right' }]}>{dish.quantitySold.toLocaleString()}</Text>
+                        <Text style={[ui.td, { width: 90, flex: 0, textAlign: 'right', fontWeight: '800', color: '#E96500' }]}>
+                          {format(dish.grossRevenue)}
+                        </Text>
+                        <Text style={[ui.td, { width: 78, flex: 0, textAlign: 'right' }]}>
+                          {avgUnit > 0 ? `₫${Math.round(avgUnit / 1000).toLocaleString()}K` : '—'}
+                        </Text>
+                        <View style={{ width: 110, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                          <View style={ui.shareTrack}>
+                            <View style={[ui.shareFill, { width: `${Math.min(100, share * 4)}%` as any }]} />
+                          </View>
+                          <Text style={{ fontSize: 8, color: '#68707C', width: 28 }}>{share.toFixed(1)}%</Text>
+                        </View>
+                        <View style={{ width: 100 }}>
+                          <Tag tone={tone as 'green' | 'orange' | 'red' | 'gray'}>{locale === 'VI' ? kindVi : kind}</Tag>
+                        </View>
+                      </Pressable>
+                    )
+                  })}
+                </View>
+              </ScrollView>
             )}
           </Panel>
         </>
@@ -770,9 +681,8 @@ export function RevenueAnalyticsScreen({ locale }: { locale: Locale }) {
   )
 }
 
-const ui: Record<string, any> = {
+const ui = StyleSheet.create({
   controlBar: {
-    display: 'flex',
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'flex-end',
@@ -797,37 +707,35 @@ const ui: Record<string, any> = {
     backgroundColor: '#fff',
   },
   granularityWrap: { flex: 1, minWidth: 240 },
-  pills: { display: 'flex', flexDirection: 'row', gap: 4, padding: 3, backgroundColor: '#F5F6F8', borderRadius: 9 },
-  pill: { flex: 1, textAlign: 'center', fontSize: 10, color: '#747A86', paddingVertical: 9, borderRadius: 7, cursor: 'pointer' },
+  pills: { flexDirection: 'row', gap: 4, padding: 3, backgroundColor: '#F5F6F8', borderRadius: 9 },
+  pill: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 9, borderRadius: 7 },
+  pillText: { fontSize: 10, color: '#747A86' },
   pillSelected: {
     backgroundColor: '#fff',
-    color: '#17181C',
-    fontWeight: '700',
     shadowColor: '#111827',
     shadowOpacity: 0.08,
     shadowRadius: 4,
+    elevation: 2,
   },
+  pillSelectedText: { color: '#17181C', fontWeight: '700' },
   rangeNotice: { width: '100%', fontSize: 10, color: '#A35B29', marginTop: 0 },
-  summarySection: { display: 'flex', flexDirection: 'column', gap: 16, marginBottom: 14 },
-  kpiGrid: { display: 'flex', flexDirection: 'row', flexWrap: 'nowrap', gap: 16 },
-  kpiCard: { flex: 1, flexBasis: 0, minWidth: 0, height: 120, padding: 14, borderRadius: 14 },
+  summarySection: { flexDirection: 'column', gap: 16, marginBottom: 14 },
+  kpiGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 16 },
+  kpiCard: { flex: 1, minWidth: 160, minHeight: 120, padding: 14, borderRadius: 14 },
   dishKpiValue: { fontSize: 12, lineHeight: 16, marginTop: 7 },
-  sellerGrid: { display: 'flex', flexDirection: 'row', flexWrap: 'nowrap', gap: 16 },
+  sellerGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 16 },
   sellerCard: {
     flex: 1,
-    flexBasis: 0,
-    minWidth: 0,
+    minWidth: 260,
     padding: 14,
     borderWidth: 1,
     borderColor: '#ECEEF1',
     borderRadius: 16,
     backgroundColor: '#fff',
-    transition: 'background-color 160ms ease, border-color 160ms ease, transform 160ms ease',
   },
   cardHover: { backgroundColor: '#FFF7ED', borderColor: '#FF6B00', transform: [{ scale: 1.005 }] },
   rankHeading: { fontSize: 10, fontWeight: '800', marginBottom: 7 },
   rankRow: {
-    display: 'flex',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 7,
@@ -836,35 +744,26 @@ const ui: Record<string, any> = {
     borderWidth: 1,
     borderColor: 'transparent',
     borderRadius: 8,
-    transition: 'background-color 160ms ease, border-color 160ms ease',
   },
   rankRowHover: { backgroundColor: '#FFF7ED', borderColor: '#FF6B00' },
   rankNumber: { fontSize: 9, fontWeight: '800', color: '#858B95', width: 20 },
   rankDetails: { flex: 1, minWidth: 0 },
   rankName: { fontSize: 9, fontWeight: '700', color: '#252A32' },
   rankRevenue: { fontSize: 8, color: '#707782', marginTop: 2 },
-  unitsBadge: { fontSize: 8, fontWeight: '700', paddingHorizontal: 6, paddingVertical: 4, borderRadius: 10, whiteSpace: 'nowrap' },
+  unitsBadge: { fontSize: 8, fontWeight: '700', paddingHorizontal: 6, paddingVertical: 4, borderRadius: 10 },
   bestGreenBadge: { color: '#21834A', backgroundColor: '#EAF8EF' },
   bestOrangeBadge: { color: '#D95D00', backgroundColor: '#FFF2E8' },
   lowRoseBadge: { color: '#A63D53', backgroundColor: '#FCE9ED' },
   lowAmberBadge: { color: '#A35B29', backgroundColor: '#FFF1D8' },
-  chartWrap: { position: 'relative', width: '100%', paddingHorizontal: 16 },
+  chartWrap: { width: '100%', paddingHorizontal: 8 },
   monthlyChart: { width: '100%' },
-  categoryPills: { display: 'flex', flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 12 },
-  categoryPill: {
-    fontSize: 9,
-    paddingHorizontal: 11,
-    paddingVertical: 7,
-    borderRadius: 15,
-    backgroundColor: '#F4F5F7',
-    color: '#666E79',
-    cursor: 'pointer',
-  },
-  categoryPillActive: { backgroundColor: '#FFF2E8', color: '#D95D00', fontWeight: '700' },
-  tableScroll: { width: '100%', overflowX: 'auto' },
+  categoryPills: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 12 },
+  categoryPill: { paddingHorizontal: 11, paddingVertical: 7, borderRadius: 15, backgroundColor: '#F4F5F7' },
+  categoryPillText: { fontSize: 9, color: '#666E79' },
+  categoryPillActive: { backgroundColor: '#FFF2E8' },
+  categoryPillActiveText: { color: '#D95D00', fontWeight: '700' },
+  tableScroll: { width: 815 },
   tableHead: {
-    minWidth: 830,
-    display: 'flex',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -873,8 +772,8 @@ const ui: Record<string, any> = {
     borderBottomColor: '#ECEEF1',
   },
   th: { fontSize: 8, color: '#868C97', fontWeight: '700' },
-  tableRow: { minWidth: 830, display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 10, paddingHorizontal: 4 },
+  tableRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 10, paddingHorizontal: 4 },
   td: { fontSize: 9, color: '#333A45' },
   shareTrack: { height: 5, borderRadius: 5, backgroundColor: '#F0F1F3', flex: 1, overflow: 'hidden' },
   shareFill: { height: '100%', backgroundColor: '#FF6B00', borderRadius: 5 },
-}
+})

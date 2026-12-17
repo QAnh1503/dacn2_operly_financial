@@ -1,58 +1,54 @@
+import 'dotenv/config';
+import 'reflect-metadata';
+import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import { AppModule } from './app.module';
-import { ValidationPipe, Logger } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
-import { TransformInterceptor } from './common/interceptors/transform.interceptor';
-import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
+import { AppModule } from './app.module.js';
 
 async function bootstrap() {
-  const logger = new Logger('Bootstrap');
   const app = await NestFactory.create(AppModule);
 
-  // 1. Cấu hình Prefix API toàn hệ thống (/api/v1/...)
-  app.setGlobalPrefix('api/v1');
+  const corsOrigins = (process.env.CORS_ORIGIN || 'http://localhost:3000,http://localhost:8081,http://127.0.0.1:8081')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
 
-  // 2. Bật CORS cho phép Web (5173) và Mobile truy cập
   app.enableCors({
-    origin: '*',
-    methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
+    origin: corsOrigins,
     credentials: true,
+    methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
   });
 
-  // 3. Cấu hình Global Validation Pipe
   app.useGlobalPipes(
     new ValidationPipe({
-      whitelist: true, // Tự động loại bỏ các field thừa không có trong DTO
-      transform: true, // Tự động convert kiểu dữ liệu (String -> Number...)
-      forbidNonWhitelisted: true,
+      whitelist: true,
+      transform: true,
+      transformOptions: {
+        enableImplicitConversion: true,
+      },
     }),
   );
 
-  // 4. Đăng ký Global Exception Filter — bắt MỌI lỗi, chuẩn hoá response lỗi
-  app.useGlobalFilters(new AllExceptionsFilter());
-
-  // 5. Đăng ký Global Interceptor — wrap response thành ApiResponse chuẩn
-  app.useGlobalInterceptors(new TransformInterceptor());
-
-  // 6. Cấu hình Swagger API Documentation
-  const config = new DocumentBuilder()
-    .setTitle('ROMS API Specifications')
-    .setDescription('Restaurant Operations Management System API Documentation')
-    .setVersion('2.0')
-    .addBearerAuth()
+  const swaggerConfig = new DocumentBuilder()
+    .setTitle('ROMS Backend API')
+    .setDescription('Restaurant Operations Management System API')
+    .setVersion('1.0')
+    .addBearerAuth(
+      {
+        type: 'http',
+        scheme: 'bearer',
+        bearerFormat: 'JWT',
+      },
+      'JWT-auth',
+    )
     .build();
 
-  const document = SwaggerModule.createDocument(app, config);
+  const document = SwaggerModule.createDocument(app, swaggerConfig);
   SwaggerModule.setup('api/docs', app, document);
 
-  const port = process.env.PORT || 3000;
+  const port = Number(process.env.PORT || 3001);
   await app.listen(port);
-
-  logger.log(
-    `🚀 Server ROMS Backend running on: http://localhost:${port}/api/v1`,
-  );
-  logger.log(
-    `📚 Swagger OpenAPI Documentation: http://localhost:${port}/api/docs`,
-  );
 }
+
 bootstrap();

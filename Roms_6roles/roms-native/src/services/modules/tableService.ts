@@ -3,7 +3,7 @@ import type { Table, TableMapData } from '@/types/table.types'
 
 export const tableService = {
   getAll: () =>
-    apiClient.get<any[]>('/tables').then((r) => {
+    apiClient.get<any[]>('/operations/tables').then((r) => {
       const data = Array.isArray(r.data) ? r.data : []
       return data.map((t) => ({
         ...t,
@@ -14,25 +14,31 @@ export const tableService = {
     }),
 
   getMap: () =>
-    apiClient.get<TableMapData>('/tables/map').then((r) => r.data),
+    apiClient.get<TableMapData>('/operations/tables').then((r) => r.data),
 
   getById: (id: string) =>
-    apiClient.get<Table>(`/tables/${id}`).then((r) => r.data),
+    apiClient.get<Table>(`/operations/tables/${id}`).then((r) => r.data),
 
   create: (payload: { tableNumber: string; floor?: number; capacity?: number }) =>
-    apiClient.post<Table>('/tables', payload).then((r) => r.data),
+    apiClient.post<Table>('/operations/tables', payload).then((r) => r.data),
+
+  update: (id: string, payload: { tableNumber?: string; floor?: number; capacity?: number; status?: Table['status'] }) =>
+    apiClient.patch<Table>(`/operations/tables/${id}`, payload).then((r) => r.data),
 
   updateStatus: (id: string, status: Table['status']) =>
-    apiClient.patch<Table>(`/tables/${id}/status`, { status }).then((r) => r.data),
+    apiClient.patch<Table>(`/operations/tables/${id}/status`, { status }).then((r) => r.data),
+
+  rotateQr: (id: string) =>
+    apiClient.post(`/admin/tables/${id}/qr/rotate`, {}).then((r) => r.data),
 
   delete: (id: string) =>
-    apiClient.delete(`/tables/${id}`).then((r) => r.data),
+    apiClient.delete(`/operations/tables/${id}`).then((r) => r.data),
 
   mergeTables: (sourceIds: string[], targetId: string) =>
     apiClient
-      .post('/tables/merge', { sourceTableIds: sourceIds, targetTableId: targetId })
+      .post('/operations/tables/merge', { sourceTableIds: sourceIds, targetTableId: targetId })
       .then((r) => r.data),
 
   splitTable: (tableId: string) =>
-    apiClient.post(`/tables/${tableId}/split`).then((r) => r.data),
+    apiClient.post(`/operations/tables/${tableId}/split`).then((r) => r.data),
 }
