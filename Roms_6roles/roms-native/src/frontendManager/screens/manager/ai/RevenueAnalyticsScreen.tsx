@@ -8,6 +8,12 @@ import type { Locale } from '../../../i18n/translations'
 import { copy, Panel, ScreenFrame, Stat, styles, Tag } from './shared'
 import { AuthPromptPanel } from '../../../components/AuthPromptPanel'
 import { ApiError, getAccessToken } from '../../../api/client'
+import { formatReportMoney as format } from './reportMoney'
+import {
+  formatCalendarDate as dateInputValue,
+  getHistoricalPresetRange,
+  parseCalendarDate as parseDate,
+} from './profitabilityDateRange'
 import {
   fetchRevenueOverview,
   fetchRevenueSalesBreakdown,
@@ -31,30 +37,11 @@ const categoryVi: Record<string, string> = {
   Uncategorized: 'Chưa phân loại',
 }
 
-const format = (amount: number) =>
-  Math.abs(amount) > 0 && Math.abs(amount) < 100_000
-    ? `₫${Math.round(amount / 1000).toLocaleString()}K`
-    : `₫${(amount / 1e6).toFixed(1)}M`
-
 const dayMs = 86400000
-const parseDate = (value: string) => {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
-  if (!match) return null
-  const year = Number(match[1])
-  const month = Number(match[2])
-  const day = Number(match[3])
-  const date = new Date(Date.UTC(year, month - 1, day))
-  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) {
-    return null
-  }
-  return date
-}
-const dateInputValue = (date: Date) =>
-  `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`
 
 export function RevenueAnalyticsScreen({ locale }: { locale: Locale }) {
-  const [startDate, setStartDate] = useState('2026-10-01')
-  const [endDate, setEndDate] = useState('2026-10-31')
+  const [initialRange] = useState(() => getHistoricalPresetRange('30d'))
+  const [dateFilter, setDateFilter] = useState<typeof initialRange | null>(null)
   const [rangeNotice, setRangeNotice] = useState(false)
   const [granularity, setGranularity] = useState<Granularity>('Daily')
   const [category, setCategory] = useState<string>('All')
@@ -74,10 +61,8 @@ export function RevenueAnalyticsScreen({ locale }: { locale: Locale }) {
   const [authRequired, setAuthRequired] = useState<boolean>(false)
   const [reloadTick, setReloadTick] = useState(0)
 
-  const start = parseDate(startDate) ?? new Date(Date.UTC(2026, 9, 1))
-  const end = parseDate(endDate) ?? start
-  const validStartDate = dateInputValue(start)
-  const validEndDate = dateInputValue(end >= start ? end : start)
+  const { startDate, endDate } = dateFilter ?? overview?.period ?? initialRange
+  const { startDate: validStartDate, endDate: validEndDate } = overview?.period ?? initialRange
   const comparisonYear = validEndDate.slice(0, 4)
 
   const reload = useCallback(() => setReloadTick((tick) => tick + 1), [])
@@ -86,6 +71,7 @@ export function RevenueAnalyticsScreen({ locale }: { locale: Locale }) {
     let cancelled = false
 
     const load = async () => {
+      if (dateFilter && (!parseDate(dateFilter.startDate) || !parseDate(dateFilter.endDate))) return
       if (!getAccessToken()) {
         setAuthRequired(true)
         setLoading(false)
@@ -101,13 +87,16 @@ export function RevenueAnalyticsScreen({ locale }: { locale: Locale }) {
 
       try {
         const interval = granularity === 'Daily' ? 'day' : 'week'
-        const [overviewRes, trendsRes, breakdownRes, monthlyRes] = await Promise.all([
-          fetchRevenueOverview({ startDate: validStartDate, endDate: validEndDate }),
-          fetchRevenueTrends({ startDate: validStartDate, endDate: validEndDate, interval }),
-          fetchRevenueSalesBreakdown({ startDate: validStartDate, endDate: validEndDate, limit: 100 }),
+        const overviewRes = await fetchRevenueOverview(dateFilter ?? { ...initialRange, dateMode: 'latest' })
+        if (cancelled) return
+        const period = overviewRes.period
+        const year = period.endDate.slice(0, 4)
+        const [trendsRes, breakdownRes, monthlyRes] = await Promise.all([
+          fetchRevenueTrends({ ...period, interval }),
+          fetchRevenueSalesBreakdown({ ...period, limit: 100 }),
           fetchRevenueTrends({
-            startDate: `${comparisonYear}-01-01`,
-            endDate: `${comparisonYear}-12-31`,
+            startDate: `${year}-01-01`,
+            endDate: `${year}-12-31`,
             interval: 'month',
           }),
         ])
@@ -117,6 +106,9 @@ export function RevenueAnalyticsScreen({ locale }: { locale: Locale }) {
         setTrends(trendsRes)
         setBreakdown(breakdownRes)
         setMonthlyTrends(monthlyRes)
+        setCategory((current) => breakdownRes.categoryBreakdown.categories.some(
+          (item) => item.categoryName === current,
+        ) ? current : 'All')
       } catch (err) {
         if (cancelled) return
         if (err instanceof ApiError && err.status === 401) {
@@ -139,7 +131,7 @@ export function RevenueAnalyticsScreen({ locale }: { locale: Locale }) {
     return () => {
       cancelled = true
     }
-  }, [validStartDate, validEndDate, comparisonYear, granularity, reloadTick])
+  }, [dateFilter, initialRange, granularity, reloadTick])
 
   const resolvedError = genericError
     ? copy(locale, 'Failed to load revenue analytics data from the backend.', 'Không thể tải dữ liệu phân tích doanh thu từ backend.')
@@ -151,12 +143,6 @@ export function RevenueAnalyticsScreen({ locale }: { locale: Locale }) {
     const names = breakdown?.categoryBreakdown.categories.map((c) => c.categoryName) ?? []
     return ['All', ...names]
   }, [breakdown])
-
-  useEffect(() => {
-    if (category !== 'All' && !categories.includes(category)) {
-      setCategory('All')
-    }
-  }, [categories, category])
 
   const filtered = useMemo(
     () => dishesByRevenue.filter((dish) => category === 'All' || (dish.categoryName || 'Uncategorized') === category),
@@ -172,7 +158,7 @@ export function RevenueAnalyticsScreen({ locale }: { locale: Locale }) {
   const trend = useMemo(() => {
     const buckets = trends?.data ?? []
     return buckets.map((bucket, index) => {
-      const periodStart = parseDate(bucket.bucketStartDate) ?? start
+      const periodStart = parseDate(bucket.bucketStartDate) ?? parseDate(validStartDate)!
       const periodEnd = parseDate(bucket.bucketEndDate) ?? periodStart
       const dateLocale = locale === 'VI' ? 'vi-VN' : 'en-US'
       const label =
@@ -185,7 +171,7 @@ export function RevenueAnalyticsScreen({ locale }: { locale: Locale }) {
         label,
       }
     })
-  }, [trends, granularity, locale, start])
+  }, [trends, granularity, locale, validStartDate])
 
   const maxTrend = Math.max(1, ...trend.map((point) => point.value))
   const hasTrendRevenue = trend.some((point) => point.value > 0)
@@ -199,11 +185,10 @@ export function RevenueAnalyticsScreen({ locale }: { locale: Locale }) {
 
   const monthly = useMemo(() => {
     const buckets = monthlyTrends?.data ?? []
-    if (buckets.length === 0) return Array.from({ length: 12 }, () => 0)
-    return buckets.map((bucket) => bucket.netCollectedRevenue / 1e6)
+    return buckets.map((bucket) => bucket.netCollectedRevenue)
   }, [monthlyTrends])
 
-  const selectedMonth = end.getUTCMonth()
+  const selectedMonth = Number(validEndDate.slice(5, 7)) - 1
   const peakRevenue = Math.max(1, ...monthly)
   const hasMonthlyRevenue = monthly.some((v) => v > 0)
   const monthName = (i: number) =>
@@ -216,28 +201,31 @@ export function RevenueAnalyticsScreen({ locale }: { locale: Locale }) {
   const tooltipX = hoveredPoint ? Math.max(8, Math.min(692 - tooltipWidth, chartX(hoveredPoint.index) + barWidth / 2 - tooltipWidth / 2)) : 8
 
   const updateStartDate = (value: string) => {
-    setStartDate(value)
     const nextStart = parseDate(value)
     const currentEnd = parseDate(endDate)
-    if (!nextStart) return
-    if (!currentEnd || currentEnd < nextStart || currentEnd.getTime() - nextStart.getTime() > 30 * dayMs) {
+    if (nextStart && (!currentEnd || currentEnd < nextStart || currentEnd.getTime() - nextStart.getTime() > 30 * dayMs)) {
       const clamped = new Date(nextStart.getTime())
       clamped.setUTCDate(nextStart.getUTCDate() + 30)
-      setEndDate(dateInputValue(clamped))
+      setDateFilter({ startDate: value, endDate: dateInputValue(clamped) })
       setRangeNotice(true)
-    } else setRangeNotice(false)
+    } else {
+      setDateFilter({ startDate: value, endDate })
+      setRangeNotice(false)
+    }
   }
 
   const updateEndDate = (value: string) => {
-    setEndDate(value)
+    const start = parseDate(startDate)
     const nextEnd = parseDate(value)
-    if (!nextEnd) return
-    if (nextEnd < start || nextEnd.getTime() - start.getTime() > 30 * dayMs) {
+    if (start && nextEnd && (nextEnd < start || nextEnd.getTime() - start.getTime() > 30 * dayMs)) {
       const clamped = new Date(start.getTime())
       clamped.setUTCDate(start.getUTCDate() + 30)
-      setEndDate(dateInputValue(clamped))
+      setDateFilter({ startDate, endDate: dateInputValue(clamped) })
       setRangeNotice(true)
-    } else setRangeNotice(false)
+    } else {
+      setDateFilter({ startDate, endDate: value })
+      setRangeNotice(false)
+    }
   }
 
   const comparison = overview?.comparison
@@ -530,7 +518,7 @@ export function RevenueAnalyticsScreen({ locale }: { locale: Locale }) {
                           <G>
                             <Rect x={boxX} y={12} width={142} height={38} rx={8} fill="#0F0F12" />
                             <SvgText x={boxX + 71} y={28} textAnchor="middle" fill="#fff" fontSize={9}>
-                              {monthName(index)} {comparisonYear} · ₫{value.toFixed(1)}M
+                              {monthName(index)} {comparisonYear} · {format(value)}
                             </SvgText>
                             <SvgText x={boxX + 71} y={42} textAnchor="middle" fill="#FF9A50" fontSize={8}>
                               {growth === null
@@ -658,7 +646,7 @@ export function RevenueAnalyticsScreen({ locale }: { locale: Locale }) {
                           {format(dish.grossRevenue)}
                         </Text>
                         <Text style={[ui.td, { width: 78, flex: 0, textAlign: 'right' }]}>
-                          {avgUnit > 0 ? `₫${Math.round(avgUnit / 1000).toLocaleString()}K` : '—'}
+                          {avgUnit > 0 ? format(avgUnit) : '—'}
                         </Text>
                         <View style={{ width: 110, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                           <View style={ui.shareTrack}>

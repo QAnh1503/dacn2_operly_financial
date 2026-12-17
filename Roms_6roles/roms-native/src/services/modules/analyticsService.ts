@@ -1,5 +1,7 @@
 import { apiClient } from '../api.client'
 
+const FORECAST_TIMEOUT_MS = 30_000
+
 export interface OverviewStats {
   kpi: {
     revenue: { value: number; growth: number }
@@ -94,19 +96,25 @@ export const analyticsService = {
     const response = await apiClient.get<DailyRevenuePoint[]>('/ai/revenue-history', {
       params: { startDate, endDate },
     })
-    return Array.isArray(response.data) ? response.data : []
+    if (!Array.isArray(response.data)) throw new Error('Invalid revenue history response.')
+    return response.data
   },
 
-  getRevenueForecast: async (startDate: string, horizon: number): Promise<RevenueForecastResult> => {
-    const response = await apiClient.get<RevenueForecastResult>('/ai/revenue-forecast', {
+  getRevenueForecast: async (startDate: string, horizon: number): Promise<RevenueForecastPoint[]> => {
+    const response = await apiClient.get<RevenueForecastPoint[] | RevenueForecastResult>('/ai/revenue-forecast', {
       params: { startDate, horizon },
+      timeout: FORECAST_TIMEOUT_MS,
     })
-    return response.data
+    // The shared interceptor unwraps the ML service's { success, data } response.
+    const points = Array.isArray(response.data) ? response.data : response.data?.data
+    if (!Array.isArray(points) || points.length !== horizon) throw new Error('Incomplete revenue forecast.')
+    return points
   },
 
   getDemandForecast: async (startDate: string, horizon: number): Promise<DemandForecastResult> => {
     const response = await apiClient.get<DemandForecastResult>('/ai/demand-forecast', {
       params: { startDate, horizon },
+      timeout: FORECAST_TIMEOUT_MS,
     })
     return response.data
   },
@@ -118,6 +126,7 @@ export const analyticsService = {
   ): Promise<IngredientForecastResult> => {
     const response = await apiClient.get<IngredientForecastResult>('/ai/ingredient-forecast', {
       params: { startDate, horizon, period },
+      timeout: FORECAST_TIMEOUT_MS,
     })
     return response.data
   },

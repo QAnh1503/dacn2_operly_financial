@@ -7,6 +7,7 @@ import type { Locale } from '../../../i18n/translations'
 import { copy, Panel, ScreenFrame, Stat, styles, Tag } from './shared'
 import { AuthPromptPanel } from '../../../components/AuthPromptPanel'
 import { ApiError, getAccessToken } from '../../../api/client'
+import { formatReportMoney as fmt } from './reportMoney'
 import {
   fetchDishProfitability,
   type DishCostingStatus,
@@ -17,6 +18,7 @@ import {
   getEffectiveQueryRange,
   getHistoricalPresetRange,
   MAX_PROFITABILITY_RANGE_DAYS,
+  parseCalendarDate,
   VIETNAM_TIMEZONE,
   type HistoricalPreset,
 } from './profitabilityDateRange'
@@ -24,13 +26,12 @@ import {
 const PAGE_LIMIT = 50
 
 export function ProfitabilityAnalysisScreen({ locale }: { locale: Locale }) {
-  const initialRange = getHistoricalPresetRange('30d')
+  const [initialRange] = useState(() => getHistoricalPresetRange('30d'))
   const [preset, setPreset] = useState<HistoricalPreset>('30d')
-  const [startDate, setStartDate] = useState<string>(initialRange.startDate)
-  const [endDate, setEndDate] = useState<string>(initialRange.endDate)
+  const [dateFilter, setDateFilter] = useState<typeof initialRange | null>(null)
   const [rangeNotice, setRangeNotice] = useState<boolean>(false)
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null)
-  const [knownCategories, setKnownCategories] = useState<Array<{ id: string; name: string }>>([])
+  const [knownCategories, setKnownCategories] = useState<{ id: string; name: string }[]>([])
   const [offset, setOffset] = useState<number>(0)
 
   const [hoveredRow, setHoveredRow] = useState<string | null>(null)
@@ -41,6 +42,7 @@ export function ProfitabilityAnalysisScreen({ locale }: { locale: Locale }) {
   const [authRequired, setAuthRequired] = useState<boolean>(false)
   const [reloadTick, setReloadTick] = useState(0)
 
+  const { startDate, endDate } = dateFilter ?? data?.metadata.period ?? initialRange
   const { validStartDate, validEndDate } = getEffectiveQueryRange(startDate, endDate)
 
   const reload = useCallback(() => setReloadTick((tick) => tick + 1), [])
@@ -49,6 +51,7 @@ export function ProfitabilityAnalysisScreen({ locale }: { locale: Locale }) {
     let cancelled = false
 
     const load = async () => {
+      if (dateFilter && (!parseCalendarDate(dateFilter.startDate) || !parseCalendarDate(dateFilter.endDate))) return
       if (!getAccessToken()) {
         setAuthRequired(true)
         setLoading(false)
@@ -64,8 +67,7 @@ export function ProfitabilityAnalysisScreen({ locale }: { locale: Locale }) {
 
       try {
         const res = await fetchDishProfitability({
-          startDate: validStartDate,
-          endDate: validEndDate,
+          ...(dateFilter ?? { ...initialRange, dateMode: 'latest' }),
           timezone: VIETNAM_TIMEZONE,
           categoryId: selectedCategoryId ?? undefined,
           sortBy: 'grossProfit',
@@ -75,6 +77,9 @@ export function ProfitabilityAnalysisScreen({ locale }: { locale: Locale }) {
         })
         if (cancelled) return
         setData(res)
+        if (!dateFilter && res.metadata.period.endDate !== initialRange.endDate) {
+          setPreset('custom')
+        }
 
         if (!selectedCategoryId && offset === 0) {
           const catMap = new Map<string, string>()
@@ -111,13 +116,12 @@ export function ProfitabilityAnalysisScreen({ locale }: { locale: Locale }) {
     return () => {
       cancelled = true
     }
-  }, [validStartDate, validEndDate, selectedCategoryId, offset, reloadTick])
+  }, [dateFilter, initialRange, selectedCategoryId, offset, reloadTick])
 
   const selectPreset = (nextPreset: Exclude<HistoricalPreset, 'custom'>) => {
     const nextRange = getHistoricalPresetRange(nextPreset)
     setPreset(nextPreset)
-    setStartDate(nextRange.startDate)
-    setEndDate(nextRange.endDate)
+    setDateFilter(nextRange)
     setRangeNotice(false)
     setOffset(0)
   }
@@ -126,8 +130,7 @@ export function ProfitabilityAnalysisScreen({ locale }: { locale: Locale }) {
     setPreset('custom')
     setOffset(0)
     const clamped = clampHistoricalDateRange(value, endDate, 'start', MAX_PROFITABILITY_RANGE_DAYS)
-    setStartDate(clamped.startDate)
-    setEndDate(clamped.endDate)
+    setDateFilter({ startDate: clamped.startDate, endDate: clamped.endDate })
     setRangeNotice(clamped.wasClamped)
   }
 
@@ -135,17 +138,14 @@ export function ProfitabilityAnalysisScreen({ locale }: { locale: Locale }) {
     setPreset('custom')
     setOffset(0)
     const clamped = clampHistoricalDateRange(startDate, value, 'end', MAX_PROFITABILITY_RANGE_DAYS)
-    setStartDate(clamped.startDate)
-    setEndDate(clamped.endDate)
+    setDateFilter({ startDate: clamped.startDate, endDate: clamped.endDate })
     setRangeNotice(clamped.wasClamped)
   }
 
-  const fmt = (value: number) => {
-    if (value === 0) return '₫0'
-    if (Math.abs(value) < 1_000_000) {
-      return `₫${(value / 1000).toFixed(1).replace(/\.0$/, '')}K`
-    }
-    return `₫${(value / 1e6).toFixed(1)}M`
+  const selectCategory = (categoryId: string | null) => {
+    if (!dateFilter) setDateFilter({ startDate, endDate })
+    setSelectedCategoryId(categoryId)
+    setOffset(0)
   }
 
   const getRowStatus = (realizedMargin: number | null, unitsSold: number, costingStatus: DishCostingStatus) => {
@@ -184,7 +184,7 @@ export function ProfitabilityAnalysisScreen({ locale }: { locale: Locale }) {
     ? copy(locale, 'Failed to load dish profitability analysis from the backend.', 'Không thể tải phân tích lợi nhuận món ăn từ backend.')
     : errorMessage
 
-  const presetItems: Array<{ key: Exclude<HistoricalPreset, 'custom'>; en: string; vi: string }> = [
+  const presetItems: { key: Exclude<HistoricalPreset, 'custom'>; en: string; vi: string }[] = [
     { key: 'today', en: 'Today', vi: 'Hôm nay' },
     { key: '7d', en: 'Last 7 days', vi: '7 ngày qua' },
     { key: '30d', en: 'Last 30 days', vi: '30 ngày qua' },
@@ -334,10 +334,7 @@ export function ProfitabilityAnalysisScreen({ locale }: { locale: Locale }) {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityState={{ selected: selectedCategoryId === null }}
-                  onPress={() => {
-                    setSelectedCategoryId(null)
-                    setOffset(0)
-                  }}
+                  onPress={() => selectCategory(null)}
                   style={[ui.categoryPill, selectedCategoryId === null ? ui.categoryPillActive : null]}
                 >
                   <Text style={[ui.categoryPillText, selectedCategoryId === null ? ui.categoryPillActiveText : null]}>
@@ -351,10 +348,7 @@ export function ProfitabilityAnalysisScreen({ locale }: { locale: Locale }) {
                       key={cat.id}
                       accessibilityRole="button"
                       accessibilityState={{ selected: active }}
-                      onPress={() => {
-                        setSelectedCategoryId(cat.id)
-                        setOffset(0)
-                      }}
+                      onPress={() => selectCategory(cat.id)}
                       style={[ui.categoryPill, active ? ui.categoryPillActive : null]}
                     >
                       <Text style={[ui.categoryPillText, active ? ui.categoryPillActiveText : null]}>{cat.name}</Text>

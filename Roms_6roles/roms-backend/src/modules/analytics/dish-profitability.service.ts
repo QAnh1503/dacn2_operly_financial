@@ -8,7 +8,7 @@ import {
   DishProfitItemDto,
   DishProfitabilityResponseDto,
 } from './dto/dish-profitability.dto.js';
-import { parseDateRange } from './utils/date-range.util.js';
+import { parseDateRange, rangeWithLatestActivity } from './utils/date-range.util.js';
 
 function round2(val: number): number {
   return Math.round((val + Number.EPSILON) * 100) / 100;
@@ -21,7 +21,24 @@ export class DishProfitabilityService {
   async getDishProfitability(
     query: DishProfitabilityQueryDto,
   ): Promise<DishProfitabilityResponseDto> {
-    const range = parseDateRange(query.startDate, query.endDate, query.timezone);
+    let range = parseDateRange(query.startDate, query.endDate, query.timezone);
+    const servedItem = {
+      itemStatus: OrderItemStatus.SERVED,
+      ...(query.categoryId ? { menuItem: { categoryId: query.categoryId } } : {}),
+    };
+    const eligibleStatus = { in: [OrderStatus.SERVED, OrderStatus.COMPLETED] };
+    if (query.dateMode === 'latest') {
+      const latest = await this.prisma.order.findFirst({
+        where: {
+          createdAt: { lt: range.endExclusiveUtc },
+          status: eligibleStatus,
+          orderItems: { some: servedItem },
+        },
+        orderBy: { createdAt: 'desc' },
+        select: { createdAt: true },
+      });
+      range = rangeWithLatestActivity(range, latest?.createdAt);
+    }
     const zero = new Prisma.Decimal(0);
 
     // -------------------------------------------------------------------------
@@ -73,26 +90,12 @@ export class DishProfitabilityService {
           gte: range.startUtc,
           lt: range.endExclusiveUtc,
         },
-        status: { in: [OrderStatus.SERVED, OrderStatus.COMPLETED] },
-        ...(query.categoryId
-          ? {
-              orderItems: {
-                some: {
-                  menuItem: { categoryId: query.categoryId },
-                  itemStatus: OrderItemStatus.SERVED,
-                },
-              },
-            }
-          : {}),
+        status: eligibleStatus,
+        ...(query.categoryId ? { orderItems: { some: servedItem } } : {}),
       },
       select: {
         orderItems: {
-          where: {
-            itemStatus: OrderItemStatus.SERVED,
-            ...(query.categoryId
-              ? { menuItem: { categoryId: query.categoryId } }
-              : {}),
-          },
+          where: servedItem,
           select: {
             menuItemId: true,
             quantity: true,

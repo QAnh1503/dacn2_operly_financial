@@ -1,7 +1,6 @@
-// @ts-nocheck
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronRight, X } from 'lucide-react-native'
@@ -9,6 +8,7 @@ import { type Locale } from '../../../i18n/translations'
 import { analyticsService } from '@/services/modules/analyticsService'
 import { inventoryService } from '@/services/modules/inventoryService'
 import { cardShadow, copy, Panel, ScreenFrame, Stat, styles, Tag } from './shared'
+import { DATASET_DATE, forecastErrorMessage, useForecastDate } from './useForecastDate'
 
 type ForecastHorizon = 0 | 1 | 2
 
@@ -21,9 +21,7 @@ const HORIZON_CONFIG: Record<ForecastHorizon, { days: number; period: 'daily' | 
 export function InventoryOptimizationScreen({ locale, horizon = 0 }: { locale: Locale; horizon?: ForecastHorizon }) {
   const queryClient = useQueryClient()
   const compact = useWindowDimensions().width <= 620
-  const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), [])
-  const [startDate, setStartDate] = useState('2026-01-01')
-  const [draftDate, setDraftDate] = useState('2026-01-01')
+  const { startDate, draftDate, setDraftDate, todayIso, applyDate, dateError } = useForecastDate(locale)
   const [alertsOpen, setAlertsOpen] = useState(false)
   const [confirmation, setConfirmation] = useState('')
   const [hoveredIngredient, setHoveredIngredient] = useState<string | null>(null)
@@ -31,16 +29,14 @@ export function InventoryOptimizationScreen({ locale, horizon = 0 }: { locale: L
   const cfg = HORIZON_CONFIG[horizon] ?? HORIZON_CONFIG[0]
 
   const forecastQuery = useQuery({
+    retry: false,
     queryKey: ['ai', 'ingredient-forecast', startDate, cfg.days, cfg.period],
     queryFn: () => analyticsService.getIngredientForecast(startDate, cfg.days, cfg.period),
   })
 
   const ingredients = forecastQuery.data?.ingredients ?? []
-  const shortages = useMemo(() => ingredients.filter((item) => item.alert), [ingredients])
-  const totalRequiredKg = useMemo(
-    () => ingredients.reduce((sum, item) => sum + Number(item.total_required || 0), 0),
-    [ingredients],
-  )
+  const shortages = ingredients.filter((item) => item.alert)
+  const totalRequiredKg = ingredients.reduce((sum, item) => sum + item.total_required, 0)
 
   const createRestockMutation = useMutation({
     mutationFn: async () => {
@@ -80,10 +76,8 @@ export function InventoryOptimizationScreen({ locale, horizon = 0 }: { locale: L
         ? copy(locale, 'Weekly (7 Days)', 'Theo tuần (7 ngày)')
         : copy(locale, 'Monthly (30 Days)', 'Theo tháng (30 ngày)')
 
-  const applyDate = () => {
-    if (/^\d{4}-\d{2}-\d{2}$/.test(draftDate.trim())) {
-      setStartDate(draftDate.trim())
-    }
+  const runForecast = (date: string) => {
+    applyDate(date, forecastQuery.refetch)
   }
 
   return (
@@ -112,43 +106,39 @@ export function InventoryOptimizationScreen({ locale, horizon = 0 }: { locale: L
       >
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
           <TextInput value={draftDate} onChangeText={setDraftDate} placeholder="YYYY-MM-DD" style={mobile.dateInput} />
-          <Pressable onPress={applyDate} style={mobile.applyBtn}>
+          <Pressable onPress={() => runForecast(draftDate)} style={mobile.applyBtn}>
             <Text style={mobile.applyBtnText}>{copy(locale, 'Run Forecast', 'Chạy dự báo')}</Text>
           </Pressable>
           <Pressable
-            onPress={() => {
-              setDraftDate('2026-01-01')
-              setStartDate('2026-01-01')
-            }}
-            style={[mobile.quickBtn, startDate === '2026-01-01' && mobile.quickBtnActive]}
+            onPress={() => runForecast(DATASET_DATE)}
+            style={[mobile.quickBtn, startDate === DATASET_DATE && mobile.quickBtnActive]}
           >
-            <Text style={mobile.quickBtnText}>2026-01-01 (Dataset)</Text>
+            <Text style={mobile.quickBtnText}>{DATASET_DATE} (Dataset)</Text>
           </Pressable>
           <Pressable
-            onPress={() => {
-              setDraftDate(todayIso)
-              setStartDate(todayIso)
-            }}
+            onPress={() => runForecast(todayIso)}
             style={[mobile.quickBtn, startDate === todayIso && mobile.quickBtnActive]}
           >
             <Text style={mobile.quickBtnText}>{copy(locale, 'Today', 'Hôm nay')} ({todayIso})</Text>
           </Pressable>
         </View>
+        {dateError ? <Text style={mobile.errorText}>{dateError}</Text> : null}
       </Panel>
 
       <View style={styles.statGrid}>
         <Stat
           label={copy(locale, 'Total forecasted need', 'Tổng nhu cầu nguyên liệu')}
-          value={`${fmt(totalRequiredKg)} kg`}
+          value={forecastQuery.isSuccess ? `${fmt(totalRequiredKg)} kg` : '—'}
           detail={periodLabel}
         />
         <Stat
           label={copy(locale, 'Tracked ingredients', 'Nguyên liệu theo dõi')}
-          value={`${ingredients.length}`}
+          value={forecastQuery.isSuccess ? `${ingredients.length}` : '—'}
           detail={copy(locale, 'Calculated from BOM recipes', 'Tính từ định mức công thức')}
         />
         <Pressable
           accessibilityRole="button"
+          disabled={!forecastQuery.isSuccess || forecastQuery.isFetching}
           onPress={() => setAlertsOpen(true)}
           style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
             styles.stat,
@@ -164,7 +154,7 @@ export function InventoryOptimizationScreen({ locale, horizon = 0 }: { locale: L
             <ChevronRight size={14} color="#FF6B00" />
           </View>
           <Text style={[styles.statValue, { color: shortages.length ? '#DC2626' : '#16A34A' }]}>
-            {shortages.length} {copy(locale, 'items', 'mặt hàng')}
+            {forecastQuery.isSuccess ? `${shortages.length} ${copy(locale, 'items', 'mặt hàng')}` : '—'}
           </Text>
           <Text style={styles.statDetail}>{copy(locale, 'View details', 'Xem chi tiết')}</Text>
         </Pressable>
@@ -178,15 +168,14 @@ export function InventoryOptimizationScreen({ locale, horizon = 0 }: { locale: L
           'Kết quả thực tế từ GET /api/v1/ai/ingredient-forecast.',
         )}
       >
-        {forecastQuery.isLoading ? (
+        {forecastQuery.isFetching ? (
           <View style={{ padding: 36, alignItems: 'center' }}>
             <ActivityIndicator color="#FF6B00" />
           </View>
         ) : forecastQuery.isError ? (
           <View style={mobile.errorBox}>
             <Text style={mobile.errorText}>
-              {(forecastQuery.error as any)?.response?.data?.message ||
-                (forecastQuery.error as any)?.message ||
+              {forecastErrorMessage(forecastQuery.error, locale) ||
                 copy(locale, 'Unable to load ingredient forecast from ML service.', 'Không thể kết nối dịch vụ dự báo nguyên liệu.')}
             </Text>
           </View>

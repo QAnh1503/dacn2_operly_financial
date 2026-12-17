@@ -1,13 +1,13 @@
-// @ts-nocheck
 'use client'
 
 import { useMemo, useState } from 'react'
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useQuery } from '@tanstack/react-query'
 import Svg, { Circle, G, Line, Path, Rect, Text as SvgText } from 'react-native-svg'
 import { type Locale } from '../../../i18n/translations'
 import { analyticsService } from '@/services/modules/analyticsService'
 import { copy, Panel, ScreenFrame, Stat, styles, Tag } from './shared'
+import { DATASET_DATE, forecastErrorMessage, useForecastDate } from './useForecastDate'
 
 type ForecastHorizon = 0 | 1 | 2
 
@@ -27,10 +27,15 @@ function addDays(isoDate: string, delta: number): string {
   return d.toISOString().slice(0, 10)
 }
 
+function pointEvents(index: number, highlight: (value: number | null) => void) {
+  const select = () => highlight(index)
+  return Platform.OS === 'web'
+    ? { onPress: select, onMouseEnter: select, onMouseLeave: () => highlight(null) }
+    : { onPress: select }
+}
+
 export function RevenueForecastingScreen({ locale, horizon = 0 }: { locale: Locale; horizon?: ForecastHorizon }) {
-  const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), [])
-  const [startDate, setStartDate] = useState('2026-01-01')
-  const [draftDate, setDraftDate] = useState('2026-01-01')
+  const { startDate, draftDate, setDraftDate, todayIso, applyDate, dateError } = useForecastDate(locale)
   const [hoveredFuture, setHoveredFuture] = useState<number | null>(null)
   const [pastWindow, setPastWindow] = useState<'Yesterday' | 'Last Week' | 'Last Month'>('Last Week')
   const [hoveredPast, setHoveredPast] = useState<number | null>(null)
@@ -40,6 +45,7 @@ export function RevenueForecastingScreen({ locale, horizon = 0 }: { locale: Loca
   const histStart = addDays(startDate, -30)
 
   const forecastQuery = useQuery({
+    retry: false,
     queryKey: ['ai', 'revenue-forecast', startDate, horizonDays],
     queryFn: () => analyticsService.getRevenueForecast(startDate, horizonDays),
   })
@@ -49,11 +55,8 @@ export function RevenueForecastingScreen({ locale, horizon = 0 }: { locale: Loca
     queryFn: () => analyticsService.getRevenueHistory(histStart, histEnd),
   })
 
-  const points = forecastQuery.data?.data ?? []
-  const totalForecast = useMemo(
-    () => points.reduce((sum, p) => sum + Number(p.predicted_revenue || 0), 0),
-    [points],
-  )
+  const points = forecastQuery.data ?? []
+  const totalForecast = points.reduce((sum, p) => sum + p.predicted_revenue, 0)
   const avgDailyForecast = points.length ? totalForecast / points.length : 0
 
   const projected = points.map((p) => Number(p.predicted_revenue || 0))
@@ -80,12 +83,12 @@ export function RevenueForecastingScreen({ locale, horizon = 0 }: { locale: Loca
         ? copy(locale, 'Weekly (7 Days)', 'Theo tuần (7 ngày)')
         : copy(locale, 'Monthly (30 Days)', 'Theo tháng (30 ngày)')
 
-  const allHistory = historyQuery.data ?? []
   const windowHistory = useMemo(() => {
+    const allHistory = historyQuery.data ?? []
     if (pastWindow === 'Yesterday') return allHistory.slice(-1)
     if (pastWindow === 'Last Week') return allHistory.slice(-7)
     return allHistory.slice(-30)
-  }, [allHistory, pastWindow])
+  }, [historyQuery.data, pastWindow])
 
   const maxHistory = Math.max(1, ...windowHistory.map((h) => Number(h.daily_revenue || 0)))
   const actualPath = windowHistory.length
@@ -98,10 +101,11 @@ export function RevenueForecastingScreen({ locale, horizon = 0 }: { locale: Loca
         .join(' ')
     : ''
 
-  const applyDate = () => {
-    if (/^\d{4}-\d{2}-\d{2}$/.test(draftDate.trim())) {
-      setStartDate(draftDate.trim())
-    }
+  const runForecast = (date: string) => {
+    applyDate(date, () => {
+      void forecastQuery.refetch()
+      void historyQuery.refetch()
+    })
   }
 
   return (
@@ -129,40 +133,35 @@ export function RevenueForecastingScreen({ locale, horizon = 0 }: { locale: Loca
             placeholder="YYYY-MM-DD"
             style={ui.dateInput}
           />
-          <Pressable onPress={applyDate} style={ui.applyBtn}>
+          <Pressable onPress={() => runForecast(draftDate)} style={ui.applyBtn}>
             <Text style={ui.applyBtnText}>{copy(locale, 'Run Forecast', 'Chạy dự báo')}</Text>
           </Pressable>
           <Pressable
-            onPress={() => {
-              setDraftDate('2026-01-01')
-              setStartDate('2026-01-01')
-            }}
-            style={[ui.quickBtn, startDate === '2026-01-01' && ui.quickBtnActive]}
+            onPress={() => runForecast(DATASET_DATE)}
+            style={[ui.quickBtn, startDate === DATASET_DATE && ui.quickBtnActive]}
           >
-            <Text style={ui.quickBtnText}>2026-01-01 (Dataset)</Text>
+            <Text style={ui.quickBtnText}>{DATASET_DATE} (Dataset)</Text>
           </Pressable>
           <Pressable
-            onPress={() => {
-              setDraftDate(todayIso)
-              setStartDate(todayIso)
-            }}
+            onPress={() => runForecast(todayIso)}
             style={[ui.quickBtn, startDate === todayIso && ui.quickBtnActive]}
           >
             <Text style={ui.quickBtnText}>{copy(locale, 'Today', 'Hôm nay')} ({todayIso})</Text>
           </Pressable>
         </View>
+        {dateError ? <Text style={ui.errorText}>{dateError}</Text> : null}
       </Panel>
 
       <View style={styles.statGrid}>
-        <Stat label={period} value={formatMoney(totalForecast)} detail={copy(locale, `From ${startDate}`, `Từ ngày ${startDate}`)} />
+        <Stat label={period} value={forecastQuery.isSuccess ? formatMoney(totalForecast) : '—'} detail={copy(locale, `From ${startDate}`, `Từ ngày ${startDate}`)} />
         <Stat
           label={copy(locale, 'Daily Average', 'Trung bình / ngày')}
-          value={formatMoney(avgDailyForecast)}
+          value={forecastQuery.isSuccess ? formatMoney(avgDailyForecast) : '—'}
           detail={copy(locale, `${horizonDays} day(s) horizon`, `Kỳ hạn ${horizonDays} ngày`)}
         />
         <Stat
           label={copy(locale, 'AI Model', 'Mô hình AI')}
-          value={forecastQuery.data?.model ?? 'XGBoost'}
+          value="XGBoost"
           detail={copy(locale, '30-day PostgreSQL history', 'Dữ liệu lịch sử 30 ngày')}
         />
       </View>
@@ -184,15 +183,14 @@ export function RevenueForecastingScreen({ locale, horizon = 0 }: { locale: Loca
           <Tag tone="orange">{period}</Tag>
         </View>
 
-        {forecastQuery.isLoading ? (
+        {forecastQuery.isFetching ? (
           <View style={{ padding: 36, alignItems: 'center' }}>
             <ActivityIndicator color="#FF6B00" />
           </View>
         ) : forecastQuery.isError ? (
           <View style={ui.errorBox}>
             <Text style={ui.errorText}>
-              {(forecastQuery.error as any)?.response?.data?.message ||
-                (forecastQuery.error as any)?.message ||
+              {forecastErrorMessage(forecastQuery.error, locale) ||
                 copy(locale, 'Unable to load revenue forecast from ML service.', 'Không thể kết nối dịch vụ dự báo ML.')}
             </Text>
           </View>
@@ -223,8 +221,7 @@ export function RevenueForecastingScreen({ locale, horizon = 0 }: { locale: Loca
                     fill="#FF6B00"
                     stroke="#FFFFFF"
                     strokeWidth={2}
-                    onMouseEnter={() => setHoveredFuture(index)}
-                    onMouseLeave={() => setHoveredFuture(null)}
+                    {...pointEvents(index, setHoveredFuture)}
                   />
                   {showLabel ? (
                     <SvgText x={x} y={214} textAnchor="middle" fill="#9AA0AA" fontSize={9}>
@@ -266,8 +263,14 @@ export function RevenueForecastingScreen({ locale, horizon = 0 }: { locale: Loca
           ))}
         </View>
 
-        {historyQuery.isLoading ? (
+        {historyQuery.isFetching ? (
           <ActivityIndicator color="#FF6B00" style={{ marginVertical: 20 }} />
+        ) : historyQuery.isError ? (
+          <View style={ui.errorBox}>
+            <Text style={ui.errorText}>
+              {copy(locale, 'Unable to load revenue history.', 'Không thể tải lịch sử doanh thu.')}
+            </Text>
+          </View>
         ) : (
           <Svg viewBox="0 0 600 225" width="100%" height={200}>
             {[45, 95, 145, 185].map((y) => (
@@ -290,8 +293,7 @@ export function RevenueForecastingScreen({ locale, horizon = 0 }: { locale: Loca
                     fill="#111827"
                     stroke="#FFFFFF"
                     strokeWidth={1.5}
-                    onMouseEnter={() => setHoveredPast(index)}
-                    onMouseLeave={() => setHoveredPast(null)}
+                    {...pointEvents(index, setHoveredPast)}
                   />
                   {showLabel ? (
                     <SvgText x={x} y={208} textAnchor="middle" fill="#9AA0AA" fontSize={9}>

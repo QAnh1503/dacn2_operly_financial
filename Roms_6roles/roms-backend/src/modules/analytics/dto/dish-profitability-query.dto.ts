@@ -1,12 +1,12 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsEnum, IsInt, IsOptional, IsString, IsUUID, Max, Min } from 'class-validator';
-import { DateRangeQueryDto } from './date-range-query.dto.js';
+import { HistoricalReportQueryDto } from './date-range-query.dto.js';
 
 export type DishProfitSortBy = 'grossProfit' | 'dishRevenue' | 'marginPct' | 'unitsSold' | 'name';
 export type SortOrder = 'asc' | 'desc';
 
-export class DishProfitabilityQueryDto extends DateRangeQueryDto {
+export class DishProfitabilityQueryDto extends HistoricalReportQueryDto {
   @ApiPropertyOptional({
     description: 'Filter dishes to a specific category UUID. When omitted, all categories are included.',
     example: '550e8400-e29b-41d4-a716-446655440001',

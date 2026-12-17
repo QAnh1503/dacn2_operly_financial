@@ -175,6 +175,16 @@ export default function ChefMenuManagementScreen() {
   const [sidebarVisible, setSidebarVisible] = useState(false)
 
   const count86 = dishes.filter((dish) => !dish.isAvailable).length
+  const categories = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const dish of dishes) {
+      counts.set(dish.category, (counts.get(dish.category) ?? 0) + 1)
+    }
+    return [
+      { name: 'All', count: dishes.length },
+      ...Array.from(counts, ([name, count]) => ({ name, count })),
+    ]
+  }, [dishes])
 
   const filteredDishes = useMemo(() => {
     let result = dishes.filter((dish) => {
@@ -603,7 +613,7 @@ export default function ChefMenuManagementScreen() {
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.categoryList}
             >
-              {(['All', ...Array.from(new Set(dishes.map((d) => d.category)))].map((name) => ({ name }))).map((category) => {
+              {categories.map((category) => {
                 const active =
                   selectedCategory === category.name
 

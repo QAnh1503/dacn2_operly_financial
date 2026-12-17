@@ -26,23 +26,6 @@ export function useAuth() {
     return response.user
   }
 
-  const register = async (payload: {
-    fullName: string
-    phone: string
-    password: string
-  }) => {
-    const response = await authService.register(payload)
-
-    const authTokens = {
-      accessToken: response.accessToken,
-      refreshToken: response.refreshToken,
-    }
-
-    setAuth(response.user, authTokens)
-
-    return response.user
-  }
-
   const doLogout = async () => {
     const currentTokens = useAuthStore.getState().tokens
 
@@ -73,7 +56,7 @@ export function useAuth() {
     tokens,
     isAuthenticated,
     login,
-    register,
+    register: authService.register,
     logout: doLogout,
     hasRole,
     role: user?.role as UserRole | undefined,

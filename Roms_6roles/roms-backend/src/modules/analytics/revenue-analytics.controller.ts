@@ -12,7 +12,7 @@ import { PermissionGuard } from '../../auth/guards/permission.guard.js';
 import { RolesGuard } from '../../auth/guards/roles.guard.js';
 import { RoleName } from '../../generated/prisma/enums.js';
 import { AnalyticsFoundationResponseDto } from './dto/analytics-foundation.dto.js';
-import { DateRangeQueryDto } from './dto/date-range-query.dto.js';
+import { DateRangeQueryDto, HistoricalReportQueryDto } from './dto/date-range-query.dto.js';
 import { RevenueOverviewResponseDto } from './dto/revenue-overview.dto.js';
 import { RevenueTrendsQueryDto } from './dto/revenue-trends-query.dto.js';
 import { RevenueTrendsResponseDto } from './dto/revenue-trends.dto.js';
@@ -96,7 +96,7 @@ export class RevenueAnalyticsController {
     description: 'Forbidden - requires MANAGER role',
   })
   getRevenueOverview(
-    @Query() query: DateRangeQueryDto,
+    @Query() query: HistoricalReportQueryDto,
   ): Promise<RevenueOverviewResponseDto> {
     return this.revenueAnalyticsService.getRevenueOverview(query);
   }

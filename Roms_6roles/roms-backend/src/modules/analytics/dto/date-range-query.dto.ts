@@ -111,3 +111,13 @@ export class DateRangeQueryDto {
   })
   timezone?: string = 'Asia/Ho_Chi_Minh';
 }
+
+export class HistoricalReportQueryDto extends DateRangeQueryDto {
+  @ApiPropertyOptional({
+    description: 'On first load, move an empty window back to the latest eligible activity.',
+    enum: ['latest'],
+  })
+  @IsOptional()
+  @Equals('latest')
+  dateMode?: 'latest';
+}
