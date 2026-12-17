@@ -1,3 +1,4 @@
+import { periodReturns } from './period-returns.js';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client.js';
 import {
@@ -311,17 +312,7 @@ export class RevenueAnalyticsService {
       },
     });
 
-    const refunds = await this.prisma.refund.findMany({
-      where: {
-        createdAt: {
-          gte: range.startUtc,
-          lt: range.endExclusiveUtc,
-        },
-      },
-      select: {
-        amount: true,
-      },
-    });
+    const refunds = await periodReturns(this.prisma, { gte: range.startUtc, lt: range.endExclusiveUtc });
 
     const totalPaymentsCount = payments.length;
     const successPaymentsCount = payments.filter(
@@ -456,17 +447,7 @@ export class RevenueAnalyticsService {
           changeAmount: true,
         },
       }),
-      this.prisma.refund.findMany({
-        where: {
-          createdAt: {
-            gte: range.prevStartUtc,
-            lt: range.prevEndExclusiveUtc,
-          },
-        },
-        select: {
-          amount: true,
-        },
-      }),
+      periodReturns(this.prisma, { gte: range.prevStartUtc, lt: range.prevEndExclusiveUtc }),
       this.prisma.order.findMany({
         where: {
           createdAt: {
@@ -674,10 +655,7 @@ export class RevenueAnalyticsService {
         },
         select: { createdAt: true, amountPaid: true, changeAmount: true },
       }),
-      this.prisma.refund.findMany({
-        where: { createdAt: { gte: range.startUtc, lt: range.endExclusiveUtc } },
-        select: { createdAt: true, amount: true },
-      }),
+      periodReturns(this.prisma, { gte: range.startUtc, lt: range.endExclusiveUtc }),
       this.prisma.order.findMany({
         where: {
           createdAt: { gte: range.startUtc, lt: range.endExclusiveUtc },
@@ -795,10 +773,7 @@ export class RevenueAnalyticsService {
           },
           select: { amountPaid: true, changeAmount: true },
         }),
-        this.prisma.refund.findMany({
-          where: { createdAt: { gte: cmpRange.startUtc, lt: cmpRange.endExclusiveUtc } },
-          select: { amount: true },
-        }),
+        periodReturns(this.prisma, { gte: cmpRange.startUtc, lt: cmpRange.endExclusiveUtc }),
         this.prisma.order.findMany({
           where: {
             createdAt: { gte: cmpRange.startUtc, lt: cmpRange.endExclusiveUtc },
@@ -1046,17 +1021,7 @@ export class RevenueAnalyticsService {
           changeAmount: true,
         },
       }),
-      this.prisma.refund.findMany({
-        where: {
-          createdAt: { gte: range.startUtc, lt: range.endExclusiveUtc },
-        },
-        select: {
-          amount: true,
-          payment: {
-            select: { paymentMethod: true },
-          },
-        },
-      }),
+      periodReturns(this.prisma, { gte: range.startUtc, lt: range.endExclusiveUtc }),
     ]);
 
     type MethodAgg = {

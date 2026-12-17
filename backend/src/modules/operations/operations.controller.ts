@@ -1,0 +1,217 @@
+import {
+  Body,
+  BadRequestException,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { CurrentUser } from '../../auth/decorators/current-user.decorator.js';
+import { RequirePermissions } from '../../auth/decorators/permissions.decorator.js';
+import type { AuthenticatedUser } from '../../auth/decorators/current-user.decorator.js';
+import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard.js';
+import { PermissionGuard } from '../../auth/guards/permission.guard.js';
+import { RolesGuard } from '../../auth/guards/roles.guard.js';
+import { Roles } from '../../auth/decorators/roles.decorator.js';
+import { RoleName } from '../../generated/prisma/enums.js';
+import { OperationsService } from './operations.service.js';
+import {
+  AssignWaiterDto,
+  CreateCustomerOrderDto,
+  CreateDiningSessionDto,
+  CreateStaffOrderDto,
+  OrderListQueryDto,
+  ReassignWaiterDto,
+  UpdateTableStatusDto,
+} from './dto/operations.dto.js';
+
+@ApiTags('Tables and Dining Sessions')
+@ApiBearerAuth('JWT-auth')
+@UseGuards(JwtAuthGuard, PermissionGuard)
+@Controller('api/v1/operations')
+export class OperationsController {
+  constructor(private readonly operations: OperationsService) {}
+
+  @Get('tables')
+  @RequirePermissions('TABLE_VIEW')
+  listTables(@CurrentUser() user: AuthenticatedUser) {
+    return this.operations.listTables(user);
+  }
+
+  @Get('tables/:id')
+  @RequirePermissions('TABLE_VIEW')
+  getTable(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.operations.getTable(id, user);
+  }
+
+  @Patch('tables/:id/status')
+  @RequirePermissions('TABLE_STATUS_UPDATE')
+  updateTableStatus(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: UpdateTableStatusDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.operations.updateTableStatus(id, dto.status, user, dto.expectedUpdatedAt);
+  }
+
+  @Get('sessions')
+  @RequirePermissions('SESSION_VIEW')
+  listSessions(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('tableId', new ParseUUIDPipe({ optional: true })) tableId?: string,
+  ) {
+    return this.operations.listSessions(user, tableId);
+  }
+
+  @Get('sessions/:id')
+  @RequirePermissions('SESSION_VIEW')
+  getSession(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.operations.getSession(id, user);
+  }
+
+  @Post('sessions/:id/payment-call')
+  @UseGuards(RolesGuard)
+  @Roles(RoleName.WAITER)
+  @RequirePermissions('SESSION_MANAGE')
+  call(@Param('id', new ParseUUIDPipe()) id: string, @CurrentUser() actor: AuthenticatedUser) {
+    return this.operations.callForPayment(id, actor);
+  }
+
+  @Get('payment-calls')
+  @UseGuards(RolesGuard)
+  @Roles(RoleName.MANAGER, RoleName.CASHIER)
+  @RequirePermissions('BILL_VIEW')
+  calls() {
+    return this.operations.paymentCalls();
+  }
+
+  @Post('sessions')
+  @RequirePermissions('SESSION_MANAGE')
+  createSession(
+    @Body() dto: CreateDiningSessionDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.operations.createSession(dto, user);
+  }
+}
+
+@ApiTags('Waiter Assignments')
+@ApiBearerAuth('JWT-auth')
+@UseGuards(JwtAuthGuard, RolesGuard, PermissionGuard)
+@Roles(RoleName.MANAGER)
+@Controller('api/v1/operations/waiter-assignments')
+export class AssignmentController {
+  constructor(private readonly operations: OperationsService) {}
+
+  @Get()
+  @RequirePermissions('WAITER_ASSIGNMENT_VIEW')
+  list(@CurrentUser() user: AuthenticatedUser) {
+    return this.operations.listAssignments(user);
+  }
+
+  @Post()
+  @RequirePermissions('WAITER_ASSIGNMENT_MANAGE')
+  create(@Body() dto: AssignWaiterDto, @CurrentUser() user: AuthenticatedUser) {
+    return this.operations.createAssignment(dto, user);
+  }
+
+  @Post(':id/reassign')
+  @RequirePermissions('WAITER_ASSIGNMENT_MANAGE')
+  reassign(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: ReassignWaiterDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.operations.reassignWaiter(id, dto, user);
+  }
+
+  @Patch(':id/end')
+  @RequirePermissions('WAITER_ASSIGNMENT_MANAGE')
+  end(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.operations.endAssignment(id, user);
+  }
+}
+
+@ApiTags('Orders')
+@ApiBearerAuth('JWT-auth')
+@UseGuards(JwtAuthGuard, PermissionGuard)
+@Controller('api/v1/orders')
+export class OrdersController {
+  constructor(private readonly operations: OperationsService) {}
+
+  @Post(':orderId/items/:itemId/serve')
+  @HttpCode(200)
+  @UseGuards(RolesGuard)
+  @Roles(RoleName.WAITER)
+  @RequirePermissions('ORDER_SERVE')
+  serve(
+    @Param('orderId', new ParseUUIDPipe()) orderId: string,
+    @Param('itemId', new ParseUUIDPipe()) itemId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() body?: Record<string, unknown>,
+  ) {
+    if (body !== undefined && (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length)) {
+      throw new BadRequestException('Serving applies to the whole line and does not accept input fields');
+    }
+    return this.operations.serveOrderItem(orderId, itemId, user);
+  }
+
+  @Get()
+  @RequirePermissions('ORDER_VIEW')
+  list(@CurrentUser() user: AuthenticatedUser, @Query() query: OrderListQueryDto) {
+    return this.operations.listOrders(user, query);
+  }
+
+  @Get(':id')
+  @RequirePermissions('ORDER_VIEW')
+  get(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.operations.getOrder(id, user);
+  }
+
+  @Post()
+  @RequirePermissions('ORDER_CREATE')
+  create(@Body() dto: CreateStaffOrderDto, @CurrentUser() user: AuthenticatedUser) {
+    return this.operations.createStaffOrder(dto, user);
+  }
+}
+
+@ApiTags('Customer Orders')
+@ApiBearerAuth('JWT-auth')
+@UseGuards(JwtAuthGuard, PermissionGuard)
+@Controller('api/v1/customer/orders')
+export class CustomerOrdersController {
+  constructor(private readonly operations: OperationsService) {}
+
+  @Post()
+  @RequirePermissions('ORDER_CREATE_CUSTOMER')
+  create(@Body() dto: CreateCustomerOrderDto, @CurrentUser() user: AuthenticatedUser) {
+    return this.operations.createCustomerOrder(dto, user);
+  }
+
+  @Post(':id/cancel')
+  @RequirePermissions('ORDER_CANCEL_OWN')
+  cancel(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.operations.cancelOwnOrder(id, user);
+  }
+}

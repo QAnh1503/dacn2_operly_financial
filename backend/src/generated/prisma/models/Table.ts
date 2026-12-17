@@ -246,6 +246,7 @@ export type TableWhereInput = {
   updatedAt?: Prisma.DateTimeFilter<"Table"> | Date | string
   reservations?: Prisma.ReservationListRelationFilter
   diningSessions?: Prisma.DiningSessionListRelationFilter
+  waiterAssignments?: Prisma.TableWaiterAssignmentListRelationFilter
 }
 
 export type TableOrderByWithRelationInput = {
@@ -259,6 +260,7 @@ export type TableOrderByWithRelationInput = {
   updatedAt?: Prisma.SortOrder
   reservations?: Prisma.ReservationOrderByRelationAggregateInput
   diningSessions?: Prisma.DiningSessionOrderByRelationAggregateInput
+  waiterAssignments?: Prisma.TableWaiterAssignmentOrderByRelationAggregateInput
 }
 
 export type TableWhereUniqueInput = Prisma.AtLeast<{
@@ -275,6 +277,7 @@ export type TableWhereUniqueInput = Prisma.AtLeast<{
   updatedAt?: Prisma.DateTimeFilter<"Table"> | Date | string
   reservations?: Prisma.ReservationListRelationFilter
   diningSessions?: Prisma.DiningSessionListRelationFilter
+  waiterAssignments?: Prisma.TableWaiterAssignmentListRelationFilter
 }, "id" | "tableNumber" | "qrCodeToken">
 
 export type TableOrderByWithAggregationInput = {
@@ -318,6 +321,7 @@ export type TableCreateInput = {
   updatedAt?: Date | string
   reservations?: Prisma.ReservationCreateNestedManyWithoutTableInput
   diningSessions?: Prisma.DiningSessionCreateNestedManyWithoutTableInput
+  waiterAssignments?: Prisma.TableWaiterAssignmentCreateNestedManyWithoutTableInput
 }
 
 export type TableUncheckedCreateInput = {
@@ -331,6 +335,7 @@ export type TableUncheckedCreateInput = {
   updatedAt?: Date | string
   reservations?: Prisma.ReservationUncheckedCreateNestedManyWithoutTableInput
   diningSessions?: Prisma.DiningSessionUncheckedCreateNestedManyWithoutTableInput
+  waiterAssignments?: Prisma.TableWaiterAssignmentUncheckedCreateNestedManyWithoutTableInput
 }
 
 export type TableUpdateInput = {
@@ -344,6 +349,7 @@ export type TableUpdateInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   reservations?: Prisma.ReservationUpdateManyWithoutTableNestedInput
   diningSessions?: Prisma.DiningSessionUpdateManyWithoutTableNestedInput
+  waiterAssignments?: Prisma.TableWaiterAssignmentUpdateManyWithoutTableNestedInput
 }
 
 export type TableUncheckedUpdateInput = {
@@ -357,6 +363,7 @@ export type TableUncheckedUpdateInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   reservations?: Prisma.ReservationUncheckedUpdateManyWithoutTableNestedInput
   diningSessions?: Prisma.DiningSessionUncheckedUpdateManyWithoutTableNestedInput
+  waiterAssignments?: Prisma.TableWaiterAssignmentUncheckedUpdateManyWithoutTableNestedInput
 }
 
 export type TableCreateManyInput = {
@@ -487,6 +494,20 @@ export type TableUpdateOneRequiredWithoutDiningSessionsNestedInput = {
   update?: Prisma.XOR<Prisma.XOR<Prisma.TableUpdateToOneWithWhereWithoutDiningSessionsInput, Prisma.TableUpdateWithoutDiningSessionsInput>, Prisma.TableUncheckedUpdateWithoutDiningSessionsInput>
 }
 
+export type TableCreateNestedOneWithoutWaiterAssignmentsInput = {
+  create?: Prisma.XOR<Prisma.TableCreateWithoutWaiterAssignmentsInput, Prisma.TableUncheckedCreateWithoutWaiterAssignmentsInput>
+  connectOrCreate?: Prisma.TableCreateOrConnectWithoutWaiterAssignmentsInput
+  connect?: Prisma.TableWhereUniqueInput
+}
+
+export type TableUpdateOneRequiredWithoutWaiterAssignmentsNestedInput = {
+  create?: Prisma.XOR<Prisma.TableCreateWithoutWaiterAssignmentsInput, Prisma.TableUncheckedCreateWithoutWaiterAssignmentsInput>
+  connectOrCreate?: Prisma.TableCreateOrConnectWithoutWaiterAssignmentsInput
+  upsert?: Prisma.TableUpsertWithoutWaiterAssignmentsInput
+  connect?: Prisma.TableWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.TableUpdateToOneWithWhereWithoutWaiterAssignmentsInput, Prisma.TableUpdateWithoutWaiterAssignmentsInput>, Prisma.TableUncheckedUpdateWithoutWaiterAssignmentsInput>
+}
+
 export type TableCreateWithoutReservationsInput = {
   id?: string
   tableNumber: string
@@ -497,6 +518,7 @@ export type TableCreateWithoutReservationsInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   diningSessions?: Prisma.DiningSessionCreateNestedManyWithoutTableInput
+  waiterAssignments?: Prisma.TableWaiterAssignmentCreateNestedManyWithoutTableInput
 }
 
 export type TableUncheckedCreateWithoutReservationsInput = {
@@ -509,6 +531,7 @@ export type TableUncheckedCreateWithoutReservationsInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   diningSessions?: Prisma.DiningSessionUncheckedCreateNestedManyWithoutTableInput
+  waiterAssignments?: Prisma.TableWaiterAssignmentUncheckedCreateNestedManyWithoutTableInput
 }
 
 export type TableCreateOrConnectWithoutReservationsInput = {
@@ -537,6 +560,7 @@ export type TableUpdateWithoutReservationsInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   diningSessions?: Prisma.DiningSessionUpdateManyWithoutTableNestedInput
+  waiterAssignments?: Prisma.TableWaiterAssignmentUpdateManyWithoutTableNestedInput
 }
 
 export type TableUncheckedUpdateWithoutReservationsInput = {
@@ -549,6 +573,7 @@ export type TableUncheckedUpdateWithoutReservationsInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   diningSessions?: Prisma.DiningSessionUncheckedUpdateManyWithoutTableNestedInput
+  waiterAssignments?: Prisma.TableWaiterAssignmentUncheckedUpdateManyWithoutTableNestedInput
 }
 
 export type TableCreateWithoutDiningSessionsInput = {
@@ -561,6 +586,7 @@ export type TableCreateWithoutDiningSessionsInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   reservations?: Prisma.ReservationCreateNestedManyWithoutTableInput
+  waiterAssignments?: Prisma.TableWaiterAssignmentCreateNestedManyWithoutTableInput
 }
 
 export type TableUncheckedCreateWithoutDiningSessionsInput = {
@@ -573,6 +599,7 @@ export type TableUncheckedCreateWithoutDiningSessionsInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   reservations?: Prisma.ReservationUncheckedCreateNestedManyWithoutTableInput
+  waiterAssignments?: Prisma.TableWaiterAssignmentUncheckedCreateNestedManyWithoutTableInput
 }
 
 export type TableCreateOrConnectWithoutDiningSessionsInput = {
@@ -601,6 +628,7 @@ export type TableUpdateWithoutDiningSessionsInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   reservations?: Prisma.ReservationUpdateManyWithoutTableNestedInput
+  waiterAssignments?: Prisma.TableWaiterAssignmentUpdateManyWithoutTableNestedInput
 }
 
 export type TableUncheckedUpdateWithoutDiningSessionsInput = {
@@ -613,6 +641,75 @@ export type TableUncheckedUpdateWithoutDiningSessionsInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   reservations?: Prisma.ReservationUncheckedUpdateManyWithoutTableNestedInput
+  waiterAssignments?: Prisma.TableWaiterAssignmentUncheckedUpdateManyWithoutTableNestedInput
+}
+
+export type TableCreateWithoutWaiterAssignmentsInput = {
+  id?: string
+  tableNumber: string
+  floor: number
+  capacity: number
+  status?: $Enums.TableStatus
+  qrCodeToken: string
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  reservations?: Prisma.ReservationCreateNestedManyWithoutTableInput
+  diningSessions?: Prisma.DiningSessionCreateNestedManyWithoutTableInput
+}
+
+export type TableUncheckedCreateWithoutWaiterAssignmentsInput = {
+  id?: string
+  tableNumber: string
+  floor: number
+  capacity: number
+  status?: $Enums.TableStatus
+  qrCodeToken: string
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  reservations?: Prisma.ReservationUncheckedCreateNestedManyWithoutTableInput
+  diningSessions?: Prisma.DiningSessionUncheckedCreateNestedManyWithoutTableInput
+}
+
+export type TableCreateOrConnectWithoutWaiterAssignmentsInput = {
+  where: Prisma.TableWhereUniqueInput
+  create: Prisma.XOR<Prisma.TableCreateWithoutWaiterAssignmentsInput, Prisma.TableUncheckedCreateWithoutWaiterAssignmentsInput>
+}
+
+export type TableUpsertWithoutWaiterAssignmentsInput = {
+  update: Prisma.XOR<Prisma.TableUpdateWithoutWaiterAssignmentsInput, Prisma.TableUncheckedUpdateWithoutWaiterAssignmentsInput>
+  create: Prisma.XOR<Prisma.TableCreateWithoutWaiterAssignmentsInput, Prisma.TableUncheckedCreateWithoutWaiterAssignmentsInput>
+  where?: Prisma.TableWhereInput
+}
+
+export type TableUpdateToOneWithWhereWithoutWaiterAssignmentsInput = {
+  where?: Prisma.TableWhereInput
+  data: Prisma.XOR<Prisma.TableUpdateWithoutWaiterAssignmentsInput, Prisma.TableUncheckedUpdateWithoutWaiterAssignmentsInput>
+}
+
+export type TableUpdateWithoutWaiterAssignmentsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  tableNumber?: Prisma.StringFieldUpdateOperationsInput | string
+  floor?: Prisma.IntFieldUpdateOperationsInput | number
+  capacity?: Prisma.IntFieldUpdateOperationsInput | number
+  status?: Prisma.EnumTableStatusFieldUpdateOperationsInput | $Enums.TableStatus
+  qrCodeToken?: Prisma.StringFieldUpdateOperationsInput | string
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  reservations?: Prisma.ReservationUpdateManyWithoutTableNestedInput
+  diningSessions?: Prisma.DiningSessionUpdateManyWithoutTableNestedInput
+}
+
+export type TableUncheckedUpdateWithoutWaiterAssignmentsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  tableNumber?: Prisma.StringFieldUpdateOperationsInput | string
+  floor?: Prisma.IntFieldUpdateOperationsInput | number
+  capacity?: Prisma.IntFieldUpdateOperationsInput | number
+  status?: Prisma.EnumTableStatusFieldUpdateOperationsInput | $Enums.TableStatus
+  qrCodeToken?: Prisma.StringFieldUpdateOperationsInput | string
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  reservations?: Prisma.ReservationUncheckedUpdateManyWithoutTableNestedInput
+  diningSessions?: Prisma.DiningSessionUncheckedUpdateManyWithoutTableNestedInput
 }
 
 
@@ -623,11 +720,13 @@ export type TableUncheckedUpdateWithoutDiningSessionsInput = {
 export type TableCountOutputType = {
   reservations: number
   diningSessions: number
+  waiterAssignments: number
 }
 
 export type TableCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   reservations?: boolean | TableCountOutputTypeCountReservationsArgs
   diningSessions?: boolean | TableCountOutputTypeCountDiningSessionsArgs
+  waiterAssignments?: boolean | TableCountOutputTypeCountWaiterAssignmentsArgs
 }
 
 /**
@@ -654,6 +753,13 @@ export type TableCountOutputTypeCountDiningSessionsArgs<ExtArgs extends runtime.
   where?: Prisma.DiningSessionWhereInput
 }
 
+/**
+ * TableCountOutputType without action
+ */
+export type TableCountOutputTypeCountWaiterAssignmentsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.TableWaiterAssignmentWhereInput
+}
+
 
 export type TableSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
@@ -666,6 +772,7 @@ export type TableSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = 
   updatedAt?: boolean
   reservations?: boolean | Prisma.Table$reservationsArgs<ExtArgs>
   diningSessions?: boolean | Prisma.Table$diningSessionsArgs<ExtArgs>
+  waiterAssignments?: boolean | Prisma.Table$waiterAssignmentsArgs<ExtArgs>
   _count?: boolean | Prisma.TableCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["table"]>
 
@@ -706,6 +813,7 @@ export type TableOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = ru
 export type TableInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   reservations?: boolean | Prisma.Table$reservationsArgs<ExtArgs>
   diningSessions?: boolean | Prisma.Table$diningSessionsArgs<ExtArgs>
+  waiterAssignments?: boolean | Prisma.Table$waiterAssignmentsArgs<ExtArgs>
   _count?: boolean | Prisma.TableCountOutputTypeDefaultArgs<ExtArgs>
 }
 export type TableIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {}
@@ -716,6 +824,7 @@ export type $TablePayload<ExtArgs extends runtime.Types.Extensions.InternalArgs 
   objects: {
     reservations: Prisma.$ReservationPayload<ExtArgs>[]
     diningSessions: Prisma.$DiningSessionPayload<ExtArgs>[]
+    waiterAssignments: Prisma.$TableWaiterAssignmentPayload<ExtArgs>[]
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
@@ -1122,6 +1231,7 @@ export interface Prisma__TableClient<T, Null = never, ExtArgs extends runtime.Ty
   readonly [Symbol.toStringTag]: "PrismaPromise"
   reservations<T extends Prisma.Table$reservationsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Table$reservationsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$ReservationPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   diningSessions<T extends Prisma.Table$diningSessionsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Table$diningSessionsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$DiningSessionPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  waiterAssignments<T extends Prisma.Table$waiterAssignmentsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Table$waiterAssignmentsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$TableWaiterAssignmentPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
    * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -1597,6 +1707,30 @@ export type Table$diningSessionsArgs<ExtArgs extends runtime.Types.Extensions.In
   take?: number
   skip?: number
   distinct?: Prisma.DiningSessionScalarFieldEnum | Prisma.DiningSessionScalarFieldEnum[]
+}
+
+/**
+ * Table.waiterAssignments
+ */
+export type Table$waiterAssignmentsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the TableWaiterAssignment
+   */
+  select?: Prisma.TableWaiterAssignmentSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the TableWaiterAssignment
+   */
+  omit?: Prisma.TableWaiterAssignmentOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.TableWaiterAssignmentInclude<ExtArgs> | null
+  where?: Prisma.TableWaiterAssignmentWhereInput
+  orderBy?: Prisma.TableWaiterAssignmentOrderByWithRelationInput | Prisma.TableWaiterAssignmentOrderByWithRelationInput[]
+  cursor?: Prisma.TableWaiterAssignmentWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.TableWaiterAssignmentScalarFieldEnum | Prisma.TableWaiterAssignmentScalarFieldEnum[]
 }
 
 /**

@@ -271,6 +271,17 @@ export class AnalyticsService {
     };
   }
 
+  async customerRecommendations() {
+    // Reuse the demand ranking. Never expose forecast, cost or sales figures.
+    const { items } = await this.getDemandForecast(7);
+    const publicMenu = await this.prisma.menuItem.findMany({
+      where: { isAvailable: true, isRecommendable: true, category: { isActive: true } },
+      select: { id: true, name: true, imageUrl: true, price: true },
+    });
+    const byId = new Map(publicMenu.map(item => [item.id, item]));
+    return items.flatMap(item => byId.get(item.menuItemId) ?? []).slice(0, 10);
+  }
+
   async getDemandForecast(days = 7) {
     const [menuItems, orderItems, dbDemand] = await Promise.all([
       this.prisma.menuItem.findMany({ include: { category: true } }),

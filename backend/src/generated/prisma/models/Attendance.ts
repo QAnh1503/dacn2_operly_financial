@@ -40,6 +40,7 @@ export type AttendanceMinAggregateOutputType = {
   id: string | null
   userId: string | null
   shiftAssignmentId: string | null
+  outOfSchedule: boolean | null
   checkInTime: Date | null
   checkOutTime: Date | null
   gpsLatitude: number | null
@@ -51,6 +52,7 @@ export type AttendanceMaxAggregateOutputType = {
   id: string | null
   userId: string | null
   shiftAssignmentId: string | null
+  outOfSchedule: boolean | null
   checkInTime: Date | null
   checkOutTime: Date | null
   gpsLatitude: number | null
@@ -62,6 +64,7 @@ export type AttendanceCountAggregateOutputType = {
   id: number
   userId: number
   shiftAssignmentId: number
+  outOfSchedule: number
   checkInTime: number
   checkOutTime: number
   gpsLatitude: number
@@ -85,6 +88,7 @@ export type AttendanceMinAggregateInputType = {
   id?: true
   userId?: true
   shiftAssignmentId?: true
+  outOfSchedule?: true
   checkInTime?: true
   checkOutTime?: true
   gpsLatitude?: true
@@ -96,6 +100,7 @@ export type AttendanceMaxAggregateInputType = {
   id?: true
   userId?: true
   shiftAssignmentId?: true
+  outOfSchedule?: true
   checkInTime?: true
   checkOutTime?: true
   gpsLatitude?: true
@@ -107,6 +112,7 @@ export type AttendanceCountAggregateInputType = {
   id?: true
   userId?: true
   shiftAssignmentId?: true
+  outOfSchedule?: true
   checkInTime?: true
   checkOutTime?: true
   gpsLatitude?: true
@@ -204,7 +210,8 @@ export type AttendanceGroupByArgs<ExtArgs extends runtime.Types.Extensions.Inter
 export type AttendanceGroupByOutputType = {
   id: string
   userId: string
-  shiftAssignmentId: string
+  shiftAssignmentId: string | null
+  outOfSchedule: boolean
   checkInTime: Date | null
   checkOutTime: Date | null
   gpsLatitude: number | null
@@ -238,20 +245,22 @@ export type AttendanceWhereInput = {
   NOT?: Prisma.AttendanceWhereInput | Prisma.AttendanceWhereInput[]
   id?: Prisma.UuidFilter<"Attendance"> | string
   userId?: Prisma.UuidFilter<"Attendance"> | string
-  shiftAssignmentId?: Prisma.UuidFilter<"Attendance"> | string
+  shiftAssignmentId?: Prisma.UuidNullableFilter<"Attendance"> | string | null
+  outOfSchedule?: Prisma.BoolFilter<"Attendance"> | boolean
   checkInTime?: Prisma.DateTimeNullableFilter<"Attendance"> | Date | string | null
   checkOutTime?: Prisma.DateTimeNullableFilter<"Attendance"> | Date | string | null
   gpsLatitude?: Prisma.FloatNullableFilter<"Attendance"> | number | null
   gpsLongitude?: Prisma.FloatNullableFilter<"Attendance"> | number | null
   status?: Prisma.EnumAttendanceStatusFilter<"Attendance"> | $Enums.AttendanceStatus
   user?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
-  shiftAssignment?: Prisma.XOR<Prisma.ShiftAssignmentScalarRelationFilter, Prisma.ShiftAssignmentWhereInput>
+  shiftAssignment?: Prisma.XOR<Prisma.ShiftAssignmentNullableScalarRelationFilter, Prisma.ShiftAssignmentWhereInput> | null
 }
 
 export type AttendanceOrderByWithRelationInput = {
   id?: Prisma.SortOrder
   userId?: Prisma.SortOrder
-  shiftAssignmentId?: Prisma.SortOrder
+  shiftAssignmentId?: Prisma.SortOrderInput | Prisma.SortOrder
+  outOfSchedule?: Prisma.SortOrder
   checkInTime?: Prisma.SortOrderInput | Prisma.SortOrder
   checkOutTime?: Prisma.SortOrderInput | Prisma.SortOrder
   gpsLatitude?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -268,19 +277,21 @@ export type AttendanceWhereUniqueInput = Prisma.AtLeast<{
   OR?: Prisma.AttendanceWhereInput[]
   NOT?: Prisma.AttendanceWhereInput | Prisma.AttendanceWhereInput[]
   userId?: Prisma.UuidFilter<"Attendance"> | string
+  outOfSchedule?: Prisma.BoolFilter<"Attendance"> | boolean
   checkInTime?: Prisma.DateTimeNullableFilter<"Attendance"> | Date | string | null
   checkOutTime?: Prisma.DateTimeNullableFilter<"Attendance"> | Date | string | null
   gpsLatitude?: Prisma.FloatNullableFilter<"Attendance"> | number | null
   gpsLongitude?: Prisma.FloatNullableFilter<"Attendance"> | number | null
   status?: Prisma.EnumAttendanceStatusFilter<"Attendance"> | $Enums.AttendanceStatus
   user?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
-  shiftAssignment?: Prisma.XOR<Prisma.ShiftAssignmentScalarRelationFilter, Prisma.ShiftAssignmentWhereInput>
+  shiftAssignment?: Prisma.XOR<Prisma.ShiftAssignmentNullableScalarRelationFilter, Prisma.ShiftAssignmentWhereInput> | null
 }, "id" | "shiftAssignmentId">
 
 export type AttendanceOrderByWithAggregationInput = {
   id?: Prisma.SortOrder
   userId?: Prisma.SortOrder
-  shiftAssignmentId?: Prisma.SortOrder
+  shiftAssignmentId?: Prisma.SortOrderInput | Prisma.SortOrder
+  outOfSchedule?: Prisma.SortOrder
   checkInTime?: Prisma.SortOrderInput | Prisma.SortOrder
   checkOutTime?: Prisma.SortOrderInput | Prisma.SortOrder
   gpsLatitude?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -299,7 +310,8 @@ export type AttendanceScalarWhereWithAggregatesInput = {
   NOT?: Prisma.AttendanceScalarWhereWithAggregatesInput | Prisma.AttendanceScalarWhereWithAggregatesInput[]
   id?: Prisma.UuidWithAggregatesFilter<"Attendance"> | string
   userId?: Prisma.UuidWithAggregatesFilter<"Attendance"> | string
-  shiftAssignmentId?: Prisma.UuidWithAggregatesFilter<"Attendance"> | string
+  shiftAssignmentId?: Prisma.UuidNullableWithAggregatesFilter<"Attendance"> | string | null
+  outOfSchedule?: Prisma.BoolWithAggregatesFilter<"Attendance"> | boolean
   checkInTime?: Prisma.DateTimeNullableWithAggregatesFilter<"Attendance"> | Date | string | null
   checkOutTime?: Prisma.DateTimeNullableWithAggregatesFilter<"Attendance"> | Date | string | null
   gpsLatitude?: Prisma.FloatNullableWithAggregatesFilter<"Attendance"> | number | null
@@ -309,19 +321,21 @@ export type AttendanceScalarWhereWithAggregatesInput = {
 
 export type AttendanceCreateInput = {
   id?: string
+  outOfSchedule?: boolean
   checkInTime?: Date | string | null
   checkOutTime?: Date | string | null
   gpsLatitude?: number | null
   gpsLongitude?: number | null
   status?: $Enums.AttendanceStatus
   user: Prisma.UserCreateNestedOneWithoutAttendancesInput
-  shiftAssignment: Prisma.ShiftAssignmentCreateNestedOneWithoutAttendancesInput
+  shiftAssignment?: Prisma.ShiftAssignmentCreateNestedOneWithoutAttendancesInput
 }
 
 export type AttendanceUncheckedCreateInput = {
   id?: string
   userId: string
-  shiftAssignmentId: string
+  shiftAssignmentId?: string | null
+  outOfSchedule?: boolean
   checkInTime?: Date | string | null
   checkOutTime?: Date | string | null
   gpsLatitude?: number | null
@@ -331,19 +345,21 @@ export type AttendanceUncheckedCreateInput = {
 
 export type AttendanceUpdateInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
+  outOfSchedule?: Prisma.BoolFieldUpdateOperationsInput | boolean
   checkInTime?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   checkOutTime?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   gpsLatitude?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   gpsLongitude?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   status?: Prisma.EnumAttendanceStatusFieldUpdateOperationsInput | $Enums.AttendanceStatus
   user?: Prisma.UserUpdateOneRequiredWithoutAttendancesNestedInput
-  shiftAssignment?: Prisma.ShiftAssignmentUpdateOneRequiredWithoutAttendancesNestedInput
+  shiftAssignment?: Prisma.ShiftAssignmentUpdateOneWithoutAttendancesNestedInput
 }
 
 export type AttendanceUncheckedUpdateInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   userId?: Prisma.StringFieldUpdateOperationsInput | string
-  shiftAssignmentId?: Prisma.StringFieldUpdateOperationsInput | string
+  shiftAssignmentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outOfSchedule?: Prisma.BoolFieldUpdateOperationsInput | boolean
   checkInTime?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   checkOutTime?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   gpsLatitude?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
@@ -354,7 +370,8 @@ export type AttendanceUncheckedUpdateInput = {
 export type AttendanceCreateManyInput = {
   id?: string
   userId: string
-  shiftAssignmentId: string
+  shiftAssignmentId?: string | null
+  outOfSchedule?: boolean
   checkInTime?: Date | string | null
   checkOutTime?: Date | string | null
   gpsLatitude?: number | null
@@ -364,6 +381,7 @@ export type AttendanceCreateManyInput = {
 
 export type AttendanceUpdateManyMutationInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
+  outOfSchedule?: Prisma.BoolFieldUpdateOperationsInput | boolean
   checkInTime?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   checkOutTime?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   gpsLatitude?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
@@ -374,7 +392,8 @@ export type AttendanceUpdateManyMutationInput = {
 export type AttendanceUncheckedUpdateManyInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   userId?: Prisma.StringFieldUpdateOperationsInput | string
-  shiftAssignmentId?: Prisma.StringFieldUpdateOperationsInput | string
+  shiftAssignmentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outOfSchedule?: Prisma.BoolFieldUpdateOperationsInput | boolean
   checkInTime?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   checkOutTime?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   gpsLatitude?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
@@ -396,6 +415,7 @@ export type AttendanceCountOrderByAggregateInput = {
   id?: Prisma.SortOrder
   userId?: Prisma.SortOrder
   shiftAssignmentId?: Prisma.SortOrder
+  outOfSchedule?: Prisma.SortOrder
   checkInTime?: Prisma.SortOrder
   checkOutTime?: Prisma.SortOrder
   gpsLatitude?: Prisma.SortOrder
@@ -412,6 +432,7 @@ export type AttendanceMaxOrderByAggregateInput = {
   id?: Prisma.SortOrder
   userId?: Prisma.SortOrder
   shiftAssignmentId?: Prisma.SortOrder
+  outOfSchedule?: Prisma.SortOrder
   checkInTime?: Prisma.SortOrder
   checkOutTime?: Prisma.SortOrder
   gpsLatitude?: Prisma.SortOrder
@@ -423,6 +444,7 @@ export type AttendanceMinOrderByAggregateInput = {
   id?: Prisma.SortOrder
   userId?: Prisma.SortOrder
   shiftAssignmentId?: Prisma.SortOrder
+  outOfSchedule?: Prisma.SortOrder
   checkInTime?: Prisma.SortOrder
   checkOutTime?: Prisma.SortOrder
   gpsLatitude?: Prisma.SortOrder
@@ -525,17 +547,19 @@ export type EnumAttendanceStatusFieldUpdateOperationsInput = {
 
 export type AttendanceCreateWithoutUserInput = {
   id?: string
+  outOfSchedule?: boolean
   checkInTime?: Date | string | null
   checkOutTime?: Date | string | null
   gpsLatitude?: number | null
   gpsLongitude?: number | null
   status?: $Enums.AttendanceStatus
-  shiftAssignment: Prisma.ShiftAssignmentCreateNestedOneWithoutAttendancesInput
+  shiftAssignment?: Prisma.ShiftAssignmentCreateNestedOneWithoutAttendancesInput
 }
 
 export type AttendanceUncheckedCreateWithoutUserInput = {
   id?: string
-  shiftAssignmentId: string
+  shiftAssignmentId?: string | null
+  outOfSchedule?: boolean
   checkInTime?: Date | string | null
   checkOutTime?: Date | string | null
   gpsLatitude?: number | null
@@ -575,7 +599,8 @@ export type AttendanceScalarWhereInput = {
   NOT?: Prisma.AttendanceScalarWhereInput | Prisma.AttendanceScalarWhereInput[]
   id?: Prisma.UuidFilter<"Attendance"> | string
   userId?: Prisma.UuidFilter<"Attendance"> | string
-  shiftAssignmentId?: Prisma.UuidFilter<"Attendance"> | string
+  shiftAssignmentId?: Prisma.UuidNullableFilter<"Attendance"> | string | null
+  outOfSchedule?: Prisma.BoolFilter<"Attendance"> | boolean
   checkInTime?: Prisma.DateTimeNullableFilter<"Attendance"> | Date | string | null
   checkOutTime?: Prisma.DateTimeNullableFilter<"Attendance"> | Date | string | null
   gpsLatitude?: Prisma.FloatNullableFilter<"Attendance"> | number | null
@@ -585,6 +610,7 @@ export type AttendanceScalarWhereInput = {
 
 export type AttendanceCreateWithoutShiftAssignmentInput = {
   id?: string
+  outOfSchedule?: boolean
   checkInTime?: Date | string | null
   checkOutTime?: Date | string | null
   gpsLatitude?: number | null
@@ -596,6 +622,7 @@ export type AttendanceCreateWithoutShiftAssignmentInput = {
 export type AttendanceUncheckedCreateWithoutShiftAssignmentInput = {
   id?: string
   userId: string
+  outOfSchedule?: boolean
   checkInTime?: Date | string | null
   checkOutTime?: Date | string | null
   gpsLatitude?: number | null
@@ -631,7 +658,8 @@ export type AttendanceUpdateManyWithWhereWithoutShiftAssignmentInput = {
 
 export type AttendanceCreateManyUserInput = {
   id?: string
-  shiftAssignmentId: string
+  shiftAssignmentId?: string | null
+  outOfSchedule?: boolean
   checkInTime?: Date | string | null
   checkOutTime?: Date | string | null
   gpsLatitude?: number | null
@@ -641,17 +669,19 @@ export type AttendanceCreateManyUserInput = {
 
 export type AttendanceUpdateWithoutUserInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
+  outOfSchedule?: Prisma.BoolFieldUpdateOperationsInput | boolean
   checkInTime?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   checkOutTime?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   gpsLatitude?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   gpsLongitude?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
   status?: Prisma.EnumAttendanceStatusFieldUpdateOperationsInput | $Enums.AttendanceStatus
-  shiftAssignment?: Prisma.ShiftAssignmentUpdateOneRequiredWithoutAttendancesNestedInput
+  shiftAssignment?: Prisma.ShiftAssignmentUpdateOneWithoutAttendancesNestedInput
 }
 
 export type AttendanceUncheckedUpdateWithoutUserInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
-  shiftAssignmentId?: Prisma.StringFieldUpdateOperationsInput | string
+  shiftAssignmentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outOfSchedule?: Prisma.BoolFieldUpdateOperationsInput | boolean
   checkInTime?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   checkOutTime?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   gpsLatitude?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
@@ -661,7 +691,8 @@ export type AttendanceUncheckedUpdateWithoutUserInput = {
 
 export type AttendanceUncheckedUpdateManyWithoutUserInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
-  shiftAssignmentId?: Prisma.StringFieldUpdateOperationsInput | string
+  shiftAssignmentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  outOfSchedule?: Prisma.BoolFieldUpdateOperationsInput | boolean
   checkInTime?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   checkOutTime?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   gpsLatitude?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
@@ -672,6 +703,7 @@ export type AttendanceUncheckedUpdateManyWithoutUserInput = {
 export type AttendanceCreateManyShiftAssignmentInput = {
   id?: string
   userId: string
+  outOfSchedule?: boolean
   checkInTime?: Date | string | null
   checkOutTime?: Date | string | null
   gpsLatitude?: number | null
@@ -681,6 +713,7 @@ export type AttendanceCreateManyShiftAssignmentInput = {
 
 export type AttendanceUpdateWithoutShiftAssignmentInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
+  outOfSchedule?: Prisma.BoolFieldUpdateOperationsInput | boolean
   checkInTime?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   checkOutTime?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   gpsLatitude?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
@@ -692,6 +725,7 @@ export type AttendanceUpdateWithoutShiftAssignmentInput = {
 export type AttendanceUncheckedUpdateWithoutShiftAssignmentInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   userId?: Prisma.StringFieldUpdateOperationsInput | string
+  outOfSchedule?: Prisma.BoolFieldUpdateOperationsInput | boolean
   checkInTime?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   checkOutTime?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   gpsLatitude?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
@@ -702,6 +736,7 @@ export type AttendanceUncheckedUpdateWithoutShiftAssignmentInput = {
 export type AttendanceUncheckedUpdateManyWithoutShiftAssignmentInput = {
   id?: Prisma.StringFieldUpdateOperationsInput | string
   userId?: Prisma.StringFieldUpdateOperationsInput | string
+  outOfSchedule?: Prisma.BoolFieldUpdateOperationsInput | boolean
   checkInTime?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   checkOutTime?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   gpsLatitude?: Prisma.NullableFloatFieldUpdateOperationsInput | number | null
@@ -715,45 +750,49 @@ export type AttendanceSelect<ExtArgs extends runtime.Types.Extensions.InternalAr
   id?: boolean
   userId?: boolean
   shiftAssignmentId?: boolean
+  outOfSchedule?: boolean
   checkInTime?: boolean
   checkOutTime?: boolean
   gpsLatitude?: boolean
   gpsLongitude?: boolean
   status?: boolean
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
-  shiftAssignment?: boolean | Prisma.ShiftAssignmentDefaultArgs<ExtArgs>
+  shiftAssignment?: boolean | Prisma.Attendance$shiftAssignmentArgs<ExtArgs>
 }, ExtArgs["result"]["attendance"]>
 
 export type AttendanceSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
   userId?: boolean
   shiftAssignmentId?: boolean
+  outOfSchedule?: boolean
   checkInTime?: boolean
   checkOutTime?: boolean
   gpsLatitude?: boolean
   gpsLongitude?: boolean
   status?: boolean
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
-  shiftAssignment?: boolean | Prisma.ShiftAssignmentDefaultArgs<ExtArgs>
+  shiftAssignment?: boolean | Prisma.Attendance$shiftAssignmentArgs<ExtArgs>
 }, ExtArgs["result"]["attendance"]>
 
 export type AttendanceSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
   userId?: boolean
   shiftAssignmentId?: boolean
+  outOfSchedule?: boolean
   checkInTime?: boolean
   checkOutTime?: boolean
   gpsLatitude?: boolean
   gpsLongitude?: boolean
   status?: boolean
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
-  shiftAssignment?: boolean | Prisma.ShiftAssignmentDefaultArgs<ExtArgs>
+  shiftAssignment?: boolean | Prisma.Attendance$shiftAssignmentArgs<ExtArgs>
 }, ExtArgs["result"]["attendance"]>
 
 export type AttendanceSelectScalar = {
   id?: boolean
   userId?: boolean
   shiftAssignmentId?: boolean
+  outOfSchedule?: boolean
   checkInTime?: boolean
   checkOutTime?: boolean
   gpsLatitude?: boolean
@@ -761,30 +800,31 @@ export type AttendanceSelectScalar = {
   status?: boolean
 }
 
-export type AttendanceOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "userId" | "shiftAssignmentId" | "checkInTime" | "checkOutTime" | "gpsLatitude" | "gpsLongitude" | "status", ExtArgs["result"]["attendance"]>
+export type AttendanceOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "userId" | "shiftAssignmentId" | "outOfSchedule" | "checkInTime" | "checkOutTime" | "gpsLatitude" | "gpsLongitude" | "status", ExtArgs["result"]["attendance"]>
 export type AttendanceInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
-  shiftAssignment?: boolean | Prisma.ShiftAssignmentDefaultArgs<ExtArgs>
+  shiftAssignment?: boolean | Prisma.Attendance$shiftAssignmentArgs<ExtArgs>
 }
 export type AttendanceIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
-  shiftAssignment?: boolean | Prisma.ShiftAssignmentDefaultArgs<ExtArgs>
+  shiftAssignment?: boolean | Prisma.Attendance$shiftAssignmentArgs<ExtArgs>
 }
 export type AttendanceIncludeUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
-  shiftAssignment?: boolean | Prisma.ShiftAssignmentDefaultArgs<ExtArgs>
+  shiftAssignment?: boolean | Prisma.Attendance$shiftAssignmentArgs<ExtArgs>
 }
 
 export type $AttendancePayload<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   name: "Attendance"
   objects: {
     user: Prisma.$UserPayload<ExtArgs>
-    shiftAssignment: Prisma.$ShiftAssignmentPayload<ExtArgs>
+    shiftAssignment: Prisma.$ShiftAssignmentPayload<ExtArgs> | null
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
     userId: string
-    shiftAssignmentId: string
+    shiftAssignmentId: string | null
+    outOfSchedule: boolean
     checkInTime: Date | null
     checkOutTime: Date | null
     gpsLatitude: number | null
@@ -1185,7 +1225,7 @@ readonly fields: AttendanceFieldRefs;
 export interface Prisma__AttendanceClient<T, Null = never, ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs, GlobalOmitOptions = {}> extends Prisma.PrismaPromise<T> {
   readonly [Symbol.toStringTag]: "PrismaPromise"
   user<T extends Prisma.UserDefaultArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.UserDefaultArgs<ExtArgs>>): Prisma.Prisma__UserClient<runtime.Types.Result.GetResult<Prisma.$UserPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
-  shiftAssignment<T extends Prisma.ShiftAssignmentDefaultArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.ShiftAssignmentDefaultArgs<ExtArgs>>): Prisma.Prisma__ShiftAssignmentClient<runtime.Types.Result.GetResult<Prisma.$ShiftAssignmentPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
+  shiftAssignment<T extends Prisma.Attendance$shiftAssignmentArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Attendance$shiftAssignmentArgs<ExtArgs>>): Prisma.Prisma__ShiftAssignmentClient<runtime.Types.Result.GetResult<Prisma.$ShiftAssignmentPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
    * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -1218,6 +1258,7 @@ export interface AttendanceFieldRefs {
   readonly id: Prisma.FieldRef<"Attendance", 'String'>
   readonly userId: Prisma.FieldRef<"Attendance", 'String'>
   readonly shiftAssignmentId: Prisma.FieldRef<"Attendance", 'String'>
+  readonly outOfSchedule: Prisma.FieldRef<"Attendance", 'Boolean'>
   readonly checkInTime: Prisma.FieldRef<"Attendance", 'DateTime'>
   readonly checkOutTime: Prisma.FieldRef<"Attendance", 'DateTime'>
   readonly gpsLatitude: Prisma.FieldRef<"Attendance", 'Float'>
@@ -1621,6 +1662,25 @@ export type AttendanceDeleteManyArgs<ExtArgs extends runtime.Types.Extensions.In
    * Limit how many Attendances to delete.
    */
   limit?: number
+}
+
+/**
+ * Attendance.shiftAssignment
+ */
+export type Attendance$shiftAssignmentArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the ShiftAssignment
+   */
+  select?: Prisma.ShiftAssignmentSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the ShiftAssignment
+   */
+  omit?: Prisma.ShiftAssignmentOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.ShiftAssignmentInclude<ExtArgs> | null
+  where?: Prisma.ShiftAssignmentWhereInput
 }
 
 /**

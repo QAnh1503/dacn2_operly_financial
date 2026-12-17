@@ -72,8 +72,10 @@ export const ModelName = {
   Bill: 'Bill',
   Payment: 'Payment',
   Refund: 'Refund',
+  RefundRequest: 'RefundRequest',
   Shift: 'Shift',
   ShiftAssignment: 'ShiftAssignment',
+  TableWaiterAssignment: 'TableWaiterAssignment',
   Attendance: 'Attendance',
   LeaveRequest: 'LeaveRequest',
   AuditLog: 'AuditLog',
@@ -243,6 +245,7 @@ export const OrderScalarFieldEnum = {
   orderCode: 'orderCode',
   sessionId: 'sessionId',
   waiterId: 'waiterId',
+  customerId: 'customerId',
   status: 'status',
   totalAmount: 'totalAmount',
   createdAt: 'createdAt',
@@ -373,6 +376,9 @@ export const PaymentScalarFieldEnum = {
   amountPaid: 'amountPaid',
   changeAmount: 'changeAmount',
   transactionCode: 'transactionCode',
+  transferVerifiedById: 'transferVerifiedById',
+  transferVerifiedAt: 'transferVerifiedAt',
+  transferVerificationNote: 'transferVerificationNote',
   status: 'status',
   createdAt: 'createdAt'
 } as const
@@ -390,6 +396,26 @@ export const RefundScalarFieldEnum = {
 } as const
 
 export type RefundScalarFieldEnum = (typeof RefundScalarFieldEnum)[keyof typeof RefundScalarFieldEnum]
+
+
+export const RefundRequestScalarFieldEnum = {
+  id: 'id',
+  paymentId: 'paymentId',
+  requesterId: 'requesterId',
+  reviewerId: 'reviewerId',
+  executorId: 'executorId',
+  amount: 'amount',
+  reason: 'reason',
+  status: 'status',
+  reviewNote: 'reviewNote',
+  executionReference: 'executionReference',
+  requestedAt: 'requestedAt',
+  reviewedAt: 'reviewedAt',
+  executedAt: 'executedAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type RefundRequestScalarFieldEnum = (typeof RefundRequestScalarFieldEnum)[keyof typeof RefundRequestScalarFieldEnum]
 
 
 export const ShiftScalarFieldEnum = {
@@ -413,10 +439,25 @@ export const ShiftAssignmentScalarFieldEnum = {
 export type ShiftAssignmentScalarFieldEnum = (typeof ShiftAssignmentScalarFieldEnum)[keyof typeof ShiftAssignmentScalarFieldEnum]
 
 
+export const TableWaiterAssignmentScalarFieldEnum = {
+  id: 'id',
+  tableId: 'tableId',
+  waiterId: 'waiterId',
+  assignedById: 'assignedById',
+  endedById: 'endedById',
+  shiftAssignmentId: 'shiftAssignmentId',
+  assignedAt: 'assignedAt',
+  endedAt: 'endedAt'
+} as const
+
+export type TableWaiterAssignmentScalarFieldEnum = (typeof TableWaiterAssignmentScalarFieldEnum)[keyof typeof TableWaiterAssignmentScalarFieldEnum]
+
+
 export const AttendanceScalarFieldEnum = {
   id: 'id',
   userId: 'userId',
   shiftAssignmentId: 'shiftAssignmentId',
+  outOfSchedule: 'outOfSchedule',
   checkInTime: 'checkInTime',
   checkOutTime: 'checkOutTime',
   gpsLatitude: 'gpsLatitude',

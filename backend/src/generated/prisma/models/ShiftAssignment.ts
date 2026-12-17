@@ -185,6 +185,7 @@ export type ShiftAssignmentWhereInput = {
   user?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
   shift?: Prisma.XOR<Prisma.ShiftScalarRelationFilter, Prisma.ShiftWhereInput>
   attendances?: Prisma.AttendanceListRelationFilter
+  tableWaiterAssignments?: Prisma.TableWaiterAssignmentListRelationFilter
 }
 
 export type ShiftAssignmentOrderByWithRelationInput = {
@@ -196,6 +197,7 @@ export type ShiftAssignmentOrderByWithRelationInput = {
   user?: Prisma.UserOrderByWithRelationInput
   shift?: Prisma.ShiftOrderByWithRelationInput
   attendances?: Prisma.AttendanceOrderByRelationAggregateInput
+  tableWaiterAssignments?: Prisma.TableWaiterAssignmentOrderByRelationAggregateInput
 }
 
 export type ShiftAssignmentWhereUniqueInput = Prisma.AtLeast<{
@@ -211,6 +213,7 @@ export type ShiftAssignmentWhereUniqueInput = Prisma.AtLeast<{
   user?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
   shift?: Prisma.XOR<Prisma.ShiftScalarRelationFilter, Prisma.ShiftWhereInput>
   attendances?: Prisma.AttendanceListRelationFilter
+  tableWaiterAssignments?: Prisma.TableWaiterAssignmentListRelationFilter
 }, "id" | "userId_shiftId_assignedDate">
 
 export type ShiftAssignmentOrderByWithAggregationInput = {
@@ -242,6 +245,7 @@ export type ShiftAssignmentCreateInput = {
   user: Prisma.UserCreateNestedOneWithoutShiftAssignmentsInput
   shift: Prisma.ShiftCreateNestedOneWithoutShiftAssignmentsInput
   attendances?: Prisma.AttendanceCreateNestedManyWithoutShiftAssignmentInput
+  tableWaiterAssignments?: Prisma.TableWaiterAssignmentCreateNestedManyWithoutShiftAssignmentInput
 }
 
 export type ShiftAssignmentUncheckedCreateInput = {
@@ -251,6 +255,7 @@ export type ShiftAssignmentUncheckedCreateInput = {
   assignedDate: Date | string
   createdAt?: Date | string
   attendances?: Prisma.AttendanceUncheckedCreateNestedManyWithoutShiftAssignmentInput
+  tableWaiterAssignments?: Prisma.TableWaiterAssignmentUncheckedCreateNestedManyWithoutShiftAssignmentInput
 }
 
 export type ShiftAssignmentUpdateInput = {
@@ -260,6 +265,7 @@ export type ShiftAssignmentUpdateInput = {
   user?: Prisma.UserUpdateOneRequiredWithoutShiftAssignmentsNestedInput
   shift?: Prisma.ShiftUpdateOneRequiredWithoutShiftAssignmentsNestedInput
   attendances?: Prisma.AttendanceUpdateManyWithoutShiftAssignmentNestedInput
+  tableWaiterAssignments?: Prisma.TableWaiterAssignmentUpdateManyWithoutShiftAssignmentNestedInput
 }
 
 export type ShiftAssignmentUncheckedUpdateInput = {
@@ -269,6 +275,7 @@ export type ShiftAssignmentUncheckedUpdateInput = {
   assignedDate?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   attendances?: Prisma.AttendanceUncheckedUpdateManyWithoutShiftAssignmentNestedInput
+  tableWaiterAssignments?: Prisma.TableWaiterAssignmentUncheckedUpdateManyWithoutShiftAssignmentNestedInput
 }
 
 export type ShiftAssignmentCreateManyInput = {
@@ -333,9 +340,9 @@ export type ShiftAssignmentMinOrderByAggregateInput = {
   createdAt?: Prisma.SortOrder
 }
 
-export type ShiftAssignmentScalarRelationFilter = {
-  is?: Prisma.ShiftAssignmentWhereInput
-  isNot?: Prisma.ShiftAssignmentWhereInput
+export type ShiftAssignmentNullableScalarRelationFilter = {
+  is?: Prisma.ShiftAssignmentWhereInput | null
+  isNot?: Prisma.ShiftAssignmentWhereInput | null
 }
 
 export type ShiftAssignmentCreateNestedManyWithoutUserInput = {
@@ -422,16 +429,34 @@ export type ShiftAssignmentUncheckedUpdateManyWithoutShiftNestedInput = {
   deleteMany?: Prisma.ShiftAssignmentScalarWhereInput | Prisma.ShiftAssignmentScalarWhereInput[]
 }
 
+export type ShiftAssignmentCreateNestedOneWithoutTableWaiterAssignmentsInput = {
+  create?: Prisma.XOR<Prisma.ShiftAssignmentCreateWithoutTableWaiterAssignmentsInput, Prisma.ShiftAssignmentUncheckedCreateWithoutTableWaiterAssignmentsInput>
+  connectOrCreate?: Prisma.ShiftAssignmentCreateOrConnectWithoutTableWaiterAssignmentsInput
+  connect?: Prisma.ShiftAssignmentWhereUniqueInput
+}
+
+export type ShiftAssignmentUpdateOneWithoutTableWaiterAssignmentsNestedInput = {
+  create?: Prisma.XOR<Prisma.ShiftAssignmentCreateWithoutTableWaiterAssignmentsInput, Prisma.ShiftAssignmentUncheckedCreateWithoutTableWaiterAssignmentsInput>
+  connectOrCreate?: Prisma.ShiftAssignmentCreateOrConnectWithoutTableWaiterAssignmentsInput
+  upsert?: Prisma.ShiftAssignmentUpsertWithoutTableWaiterAssignmentsInput
+  disconnect?: Prisma.ShiftAssignmentWhereInput | boolean
+  delete?: Prisma.ShiftAssignmentWhereInput | boolean
+  connect?: Prisma.ShiftAssignmentWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.ShiftAssignmentUpdateToOneWithWhereWithoutTableWaiterAssignmentsInput, Prisma.ShiftAssignmentUpdateWithoutTableWaiterAssignmentsInput>, Prisma.ShiftAssignmentUncheckedUpdateWithoutTableWaiterAssignmentsInput>
+}
+
 export type ShiftAssignmentCreateNestedOneWithoutAttendancesInput = {
   create?: Prisma.XOR<Prisma.ShiftAssignmentCreateWithoutAttendancesInput, Prisma.ShiftAssignmentUncheckedCreateWithoutAttendancesInput>
   connectOrCreate?: Prisma.ShiftAssignmentCreateOrConnectWithoutAttendancesInput
   connect?: Prisma.ShiftAssignmentWhereUniqueInput
 }
 
-export type ShiftAssignmentUpdateOneRequiredWithoutAttendancesNestedInput = {
+export type ShiftAssignmentUpdateOneWithoutAttendancesNestedInput = {
   create?: Prisma.XOR<Prisma.ShiftAssignmentCreateWithoutAttendancesInput, Prisma.ShiftAssignmentUncheckedCreateWithoutAttendancesInput>
   connectOrCreate?: Prisma.ShiftAssignmentCreateOrConnectWithoutAttendancesInput
   upsert?: Prisma.ShiftAssignmentUpsertWithoutAttendancesInput
+  disconnect?: Prisma.ShiftAssignmentWhereInput | boolean
+  delete?: Prisma.ShiftAssignmentWhereInput | boolean
   connect?: Prisma.ShiftAssignmentWhereUniqueInput
   update?: Prisma.XOR<Prisma.XOR<Prisma.ShiftAssignmentUpdateToOneWithWhereWithoutAttendancesInput, Prisma.ShiftAssignmentUpdateWithoutAttendancesInput>, Prisma.ShiftAssignmentUncheckedUpdateWithoutAttendancesInput>
 }
@@ -442,6 +467,7 @@ export type ShiftAssignmentCreateWithoutUserInput = {
   createdAt?: Date | string
   shift: Prisma.ShiftCreateNestedOneWithoutShiftAssignmentsInput
   attendances?: Prisma.AttendanceCreateNestedManyWithoutShiftAssignmentInput
+  tableWaiterAssignments?: Prisma.TableWaiterAssignmentCreateNestedManyWithoutShiftAssignmentInput
 }
 
 export type ShiftAssignmentUncheckedCreateWithoutUserInput = {
@@ -450,6 +476,7 @@ export type ShiftAssignmentUncheckedCreateWithoutUserInput = {
   assignedDate: Date | string
   createdAt?: Date | string
   attendances?: Prisma.AttendanceUncheckedCreateNestedManyWithoutShiftAssignmentInput
+  tableWaiterAssignments?: Prisma.TableWaiterAssignmentUncheckedCreateNestedManyWithoutShiftAssignmentInput
 }
 
 export type ShiftAssignmentCreateOrConnectWithoutUserInput = {
@@ -495,6 +522,7 @@ export type ShiftAssignmentCreateWithoutShiftInput = {
   createdAt?: Date | string
   user: Prisma.UserCreateNestedOneWithoutShiftAssignmentsInput
   attendances?: Prisma.AttendanceCreateNestedManyWithoutShiftAssignmentInput
+  tableWaiterAssignments?: Prisma.TableWaiterAssignmentCreateNestedManyWithoutShiftAssignmentInput
 }
 
 export type ShiftAssignmentUncheckedCreateWithoutShiftInput = {
@@ -503,6 +531,7 @@ export type ShiftAssignmentUncheckedCreateWithoutShiftInput = {
   assignedDate: Date | string
   createdAt?: Date | string
   attendances?: Prisma.AttendanceUncheckedCreateNestedManyWithoutShiftAssignmentInput
+  tableWaiterAssignments?: Prisma.TableWaiterAssignmentUncheckedCreateNestedManyWithoutShiftAssignmentInput
 }
 
 export type ShiftAssignmentCreateOrConnectWithoutShiftInput = {
@@ -531,12 +560,65 @@ export type ShiftAssignmentUpdateManyWithWhereWithoutShiftInput = {
   data: Prisma.XOR<Prisma.ShiftAssignmentUpdateManyMutationInput, Prisma.ShiftAssignmentUncheckedUpdateManyWithoutShiftInput>
 }
 
+export type ShiftAssignmentCreateWithoutTableWaiterAssignmentsInput = {
+  id?: string
+  assignedDate: Date | string
+  createdAt?: Date | string
+  user: Prisma.UserCreateNestedOneWithoutShiftAssignmentsInput
+  shift: Prisma.ShiftCreateNestedOneWithoutShiftAssignmentsInput
+  attendances?: Prisma.AttendanceCreateNestedManyWithoutShiftAssignmentInput
+}
+
+export type ShiftAssignmentUncheckedCreateWithoutTableWaiterAssignmentsInput = {
+  id?: string
+  userId: string
+  shiftId: string
+  assignedDate: Date | string
+  createdAt?: Date | string
+  attendances?: Prisma.AttendanceUncheckedCreateNestedManyWithoutShiftAssignmentInput
+}
+
+export type ShiftAssignmentCreateOrConnectWithoutTableWaiterAssignmentsInput = {
+  where: Prisma.ShiftAssignmentWhereUniqueInput
+  create: Prisma.XOR<Prisma.ShiftAssignmentCreateWithoutTableWaiterAssignmentsInput, Prisma.ShiftAssignmentUncheckedCreateWithoutTableWaiterAssignmentsInput>
+}
+
+export type ShiftAssignmentUpsertWithoutTableWaiterAssignmentsInput = {
+  update: Prisma.XOR<Prisma.ShiftAssignmentUpdateWithoutTableWaiterAssignmentsInput, Prisma.ShiftAssignmentUncheckedUpdateWithoutTableWaiterAssignmentsInput>
+  create: Prisma.XOR<Prisma.ShiftAssignmentCreateWithoutTableWaiterAssignmentsInput, Prisma.ShiftAssignmentUncheckedCreateWithoutTableWaiterAssignmentsInput>
+  where?: Prisma.ShiftAssignmentWhereInput
+}
+
+export type ShiftAssignmentUpdateToOneWithWhereWithoutTableWaiterAssignmentsInput = {
+  where?: Prisma.ShiftAssignmentWhereInput
+  data: Prisma.XOR<Prisma.ShiftAssignmentUpdateWithoutTableWaiterAssignmentsInput, Prisma.ShiftAssignmentUncheckedUpdateWithoutTableWaiterAssignmentsInput>
+}
+
+export type ShiftAssignmentUpdateWithoutTableWaiterAssignmentsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  assignedDate?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  user?: Prisma.UserUpdateOneRequiredWithoutShiftAssignmentsNestedInput
+  shift?: Prisma.ShiftUpdateOneRequiredWithoutShiftAssignmentsNestedInput
+  attendances?: Prisma.AttendanceUpdateManyWithoutShiftAssignmentNestedInput
+}
+
+export type ShiftAssignmentUncheckedUpdateWithoutTableWaiterAssignmentsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  userId?: Prisma.StringFieldUpdateOperationsInput | string
+  shiftId?: Prisma.StringFieldUpdateOperationsInput | string
+  assignedDate?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  attendances?: Prisma.AttendanceUncheckedUpdateManyWithoutShiftAssignmentNestedInput
+}
+
 export type ShiftAssignmentCreateWithoutAttendancesInput = {
   id?: string
   assignedDate: Date | string
   createdAt?: Date | string
   user: Prisma.UserCreateNestedOneWithoutShiftAssignmentsInput
   shift: Prisma.ShiftCreateNestedOneWithoutShiftAssignmentsInput
+  tableWaiterAssignments?: Prisma.TableWaiterAssignmentCreateNestedManyWithoutShiftAssignmentInput
 }
 
 export type ShiftAssignmentUncheckedCreateWithoutAttendancesInput = {
@@ -545,6 +627,7 @@ export type ShiftAssignmentUncheckedCreateWithoutAttendancesInput = {
   shiftId: string
   assignedDate: Date | string
   createdAt?: Date | string
+  tableWaiterAssignments?: Prisma.TableWaiterAssignmentUncheckedCreateNestedManyWithoutShiftAssignmentInput
 }
 
 export type ShiftAssignmentCreateOrConnectWithoutAttendancesInput = {
@@ -569,6 +652,7 @@ export type ShiftAssignmentUpdateWithoutAttendancesInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   user?: Prisma.UserUpdateOneRequiredWithoutShiftAssignmentsNestedInput
   shift?: Prisma.ShiftUpdateOneRequiredWithoutShiftAssignmentsNestedInput
+  tableWaiterAssignments?: Prisma.TableWaiterAssignmentUpdateManyWithoutShiftAssignmentNestedInput
 }
 
 export type ShiftAssignmentUncheckedUpdateWithoutAttendancesInput = {
@@ -577,6 +661,7 @@ export type ShiftAssignmentUncheckedUpdateWithoutAttendancesInput = {
   shiftId?: Prisma.StringFieldUpdateOperationsInput | string
   assignedDate?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  tableWaiterAssignments?: Prisma.TableWaiterAssignmentUncheckedUpdateManyWithoutShiftAssignmentNestedInput
 }
 
 export type ShiftAssignmentCreateManyUserInput = {
@@ -592,6 +677,7 @@ export type ShiftAssignmentUpdateWithoutUserInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   shift?: Prisma.ShiftUpdateOneRequiredWithoutShiftAssignmentsNestedInput
   attendances?: Prisma.AttendanceUpdateManyWithoutShiftAssignmentNestedInput
+  tableWaiterAssignments?: Prisma.TableWaiterAssignmentUpdateManyWithoutShiftAssignmentNestedInput
 }
 
 export type ShiftAssignmentUncheckedUpdateWithoutUserInput = {
@@ -600,6 +686,7 @@ export type ShiftAssignmentUncheckedUpdateWithoutUserInput = {
   assignedDate?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   attendances?: Prisma.AttendanceUncheckedUpdateManyWithoutShiftAssignmentNestedInput
+  tableWaiterAssignments?: Prisma.TableWaiterAssignmentUncheckedUpdateManyWithoutShiftAssignmentNestedInput
 }
 
 export type ShiftAssignmentUncheckedUpdateManyWithoutUserInput = {
@@ -622,6 +709,7 @@ export type ShiftAssignmentUpdateWithoutShiftInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   user?: Prisma.UserUpdateOneRequiredWithoutShiftAssignmentsNestedInput
   attendances?: Prisma.AttendanceUpdateManyWithoutShiftAssignmentNestedInput
+  tableWaiterAssignments?: Prisma.TableWaiterAssignmentUpdateManyWithoutShiftAssignmentNestedInput
 }
 
 export type ShiftAssignmentUncheckedUpdateWithoutShiftInput = {
@@ -630,6 +718,7 @@ export type ShiftAssignmentUncheckedUpdateWithoutShiftInput = {
   assignedDate?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   attendances?: Prisma.AttendanceUncheckedUpdateManyWithoutShiftAssignmentNestedInput
+  tableWaiterAssignments?: Prisma.TableWaiterAssignmentUncheckedUpdateManyWithoutShiftAssignmentNestedInput
 }
 
 export type ShiftAssignmentUncheckedUpdateManyWithoutShiftInput = {
@@ -646,10 +735,12 @@ export type ShiftAssignmentUncheckedUpdateManyWithoutShiftInput = {
 
 export type ShiftAssignmentCountOutputType = {
   attendances: number
+  tableWaiterAssignments: number
 }
 
 export type ShiftAssignmentCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   attendances?: boolean | ShiftAssignmentCountOutputTypeCountAttendancesArgs
+  tableWaiterAssignments?: boolean | ShiftAssignmentCountOutputTypeCountTableWaiterAssignmentsArgs
 }
 
 /**
@@ -669,6 +760,13 @@ export type ShiftAssignmentCountOutputTypeCountAttendancesArgs<ExtArgs extends r
   where?: Prisma.AttendanceWhereInput
 }
 
+/**
+ * ShiftAssignmentCountOutputType without action
+ */
+export type ShiftAssignmentCountOutputTypeCountTableWaiterAssignmentsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.TableWaiterAssignmentWhereInput
+}
+
 
 export type ShiftAssignmentSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
@@ -679,6 +777,7 @@ export type ShiftAssignmentSelect<ExtArgs extends runtime.Types.Extensions.Inter
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   shift?: boolean | Prisma.ShiftDefaultArgs<ExtArgs>
   attendances?: boolean | Prisma.ShiftAssignment$attendancesArgs<ExtArgs>
+  tableWaiterAssignments?: boolean | Prisma.ShiftAssignment$tableWaiterAssignmentsArgs<ExtArgs>
   _count?: boolean | Prisma.ShiftAssignmentCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["shiftAssignment"]>
 
@@ -715,6 +814,7 @@ export type ShiftAssignmentInclude<ExtArgs extends runtime.Types.Extensions.Inte
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   shift?: boolean | Prisma.ShiftDefaultArgs<ExtArgs>
   attendances?: boolean | Prisma.ShiftAssignment$attendancesArgs<ExtArgs>
+  tableWaiterAssignments?: boolean | Prisma.ShiftAssignment$tableWaiterAssignmentsArgs<ExtArgs>
   _count?: boolean | Prisma.ShiftAssignmentCountOutputTypeDefaultArgs<ExtArgs>
 }
 export type ShiftAssignmentIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
@@ -732,6 +832,7 @@ export type $ShiftAssignmentPayload<ExtArgs extends runtime.Types.Extensions.Int
     user: Prisma.$UserPayload<ExtArgs>
     shift: Prisma.$ShiftPayload<ExtArgs>
     attendances: Prisma.$AttendancePayload<ExtArgs>[]
+    tableWaiterAssignments: Prisma.$TableWaiterAssignmentPayload<ExtArgs>[]
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
@@ -1136,6 +1237,7 @@ export interface Prisma__ShiftAssignmentClient<T, Null = never, ExtArgs extends 
   user<T extends Prisma.UserDefaultArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.UserDefaultArgs<ExtArgs>>): Prisma.Prisma__UserClient<runtime.Types.Result.GetResult<Prisma.$UserPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
   shift<T extends Prisma.ShiftDefaultArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.ShiftDefaultArgs<ExtArgs>>): Prisma.Prisma__ShiftClient<runtime.Types.Result.GetResult<Prisma.$ShiftPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
   attendances<T extends Prisma.ShiftAssignment$attendancesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.ShiftAssignment$attendancesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$AttendancePayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  tableWaiterAssignments<T extends Prisma.ShiftAssignment$tableWaiterAssignmentsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.ShiftAssignment$tableWaiterAssignmentsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$TableWaiterAssignmentPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
    * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -1592,6 +1694,30 @@ export type ShiftAssignment$attendancesArgs<ExtArgs extends runtime.Types.Extens
   take?: number
   skip?: number
   distinct?: Prisma.AttendanceScalarFieldEnum | Prisma.AttendanceScalarFieldEnum[]
+}
+
+/**
+ * ShiftAssignment.tableWaiterAssignments
+ */
+export type ShiftAssignment$tableWaiterAssignmentsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the TableWaiterAssignment
+   */
+  select?: Prisma.TableWaiterAssignmentSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the TableWaiterAssignment
+   */
+  omit?: Prisma.TableWaiterAssignmentOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.TableWaiterAssignmentInclude<ExtArgs> | null
+  where?: Prisma.TableWaiterAssignmentWhereInput
+  orderBy?: Prisma.TableWaiterAssignmentOrderByWithRelationInput | Prisma.TableWaiterAssignmentOrderByWithRelationInput[]
+  cursor?: Prisma.TableWaiterAssignmentWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.TableWaiterAssignmentScalarFieldEnum | Prisma.TableWaiterAssignmentScalarFieldEnum[]
 }
 
 /**

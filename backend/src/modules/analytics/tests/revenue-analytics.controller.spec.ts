@@ -88,17 +88,17 @@ describe('RevenueAnalyticsController', () => {
     expect(serviceMock.getRevenueSalesBreakdown).toHaveBeenCalledWith(breakdownQuery);
   });
 
-  it('should have Admin and Manager roles metadata defined on all endpoints', () => {
+  it('should have Manager role metadata defined on all endpoints', () => {
     const foundationRoles = Reflect.getMetadata('roles', RevenueAnalyticsController.prototype.foundationCheck);
-    expect(foundationRoles).toEqual([RoleName.ADMIN, RoleName.MANAGER]);
+    expect(foundationRoles).toEqual([RoleName.MANAGER]);
 
     const overviewRoles = Reflect.getMetadata('roles', RevenueAnalyticsController.prototype.getRevenueOverview);
-    expect(overviewRoles).toEqual([RoleName.ADMIN, RoleName.MANAGER]);
+    expect(overviewRoles).toEqual([RoleName.MANAGER]);
 
     const trendsRoles = Reflect.getMetadata('roles', RevenueAnalyticsController.prototype.getRevenueTrends);
-    expect(trendsRoles).toEqual([RoleName.ADMIN, RoleName.MANAGER]);
+    expect(trendsRoles).toEqual([RoleName.MANAGER]);
 
     const breakdownRoles = Reflect.getMetadata('roles', RevenueAnalyticsController.prototype.getRevenueSalesBreakdown);
-    expect(breakdownRoles).toEqual([RoleName.ADMIN, RoleName.MANAGER]);
+    expect(breakdownRoles).toEqual([RoleName.MANAGER]);
   });
 });

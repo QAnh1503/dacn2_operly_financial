@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { Pressable, Text, TextInput, View } from '../lib/native'
 import { ApiError, loginWithCredentials } from '../api/client'
 import type { Locale } from '../i18n/translations'
-import { copy, Panel, styles } from '../screens/ai/shared'
+import { copy, Panel, styles } from '../screens/manager/ai/shared'
 
 type Props = {
   locale: Locale

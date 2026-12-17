@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Injectable,
+  ConflictException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -8,6 +9,8 @@ import * as bcrypt from 'bcrypt';
 import { createHash, randomBytes } from 'node:crypto';
 import type { RoleName } from '../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { permissionAllowedForRole } from './permission-policy.js';
+import type { RegisterDto } from './dto/register.dto.js';
 import type { LoginDto } from './dto/login.dto.js';
 import type { JwtPayload } from './strategies/jwt.strategy.js';
 
@@ -37,6 +40,30 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
   ) {}
+
+  async register(dto: RegisterDto) {
+    if (Buffer.byteLength(dto.password, 'utf8') > 72) {
+      throw new BadRequestException('Password exceeds 72 bytes');
+    }
+    const passwordHash = await bcrypt.hash(dto.password, 10);
+    try {
+      return await this.prisma.$transaction(async tx => {
+        const user = await tx.user.create({
+          data: { fullName: dto.fullName.trim(), phone: dto.phone, email: dto.email,
+            passwordHash, role: { connect: { name: 'CUSTOMER' } } },
+          select: { id: true },
+        });
+        await tx.auditLog.create({ data: { userId: user.id, entityId: user.id,
+          entityName: 'users', action: 'CUSTOMER_REGISTERED' } });
+        return user;
+      });
+    } catch (error) {
+      if ((error as { code?: string })?.code === 'P2002') {
+        throw new ConflictException('Registration details already in use');
+      }
+      throw error;
+    }
+  }
 
   async login(
     dto: LoginDto,
@@ -93,12 +120,15 @@ export class AuthService {
       throw new UnauthorizedException('Invalid or expired refresh token');
     }
 
-    await this.prisma.refreshToken.update({
-      where: { id: stored.id },
-      data: { revokedAt: new Date() },
+    return this.prisma.$transaction(async tx => {
+      const now = new Date();
+      const consumed = await tx.refreshToken.updateMany({
+        where: { id: stored.id, revokedAt: null, expiresAt: { gt: now } },
+        data: { revokedAt: now },
+      });
+      if (consumed.count !== 1) throw new UnauthorizedException('Invalid or expired refresh token');
+      return this.issueTokenPair(stored.user, meta, tx);
     });
-
-    return this.issueTokenPair(stored.user, meta);
   }
 
   async logout(userId: string, rawRefreshToken?: string): Promise<{ success: boolean }> {
@@ -147,7 +177,8 @@ export class AuthService {
       fullName: user.fullName,
       avatarUrl: user.avatarUrl,
       role: user.role.name,
-      permissions: user.role.rolePermissions.map((rp) => rp.permission.code),
+      permissions: user.role.rolePermissions.map((rp) => rp.permission.code)
+        .filter(code => permissionAllowedForRole(code, user.role.name)),
     };
   }
 
@@ -161,6 +192,7 @@ export class AuthService {
       role: { name: RoleName };
     },
     meta?: { ipAddress?: string; deviceInfo?: string },
+    db: Pick<PrismaService, 'refreshToken'> = this.prisma,
   ): Promise<AuthTokensResponse> {
     const payload: JwtPayload = {
       sub: user.id,
@@ -173,7 +205,7 @@ export class AuthService {
     const refreshDays = Number(process.env.JWT_REFRESH_EXPIRES_DAYS || 7);
     const expiresAt = new Date(Date.now() + refreshDays * 24 * 60 * 60 * 1000);
 
-    await this.prisma.refreshToken.create({
+    await db.refreshToken.create({
       data: {
         userId: user.id,
         tokenHash: hashToken(refreshToken),
