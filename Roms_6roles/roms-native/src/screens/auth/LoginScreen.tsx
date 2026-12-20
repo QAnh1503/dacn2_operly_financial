@@ -17,30 +17,6 @@ import { useAuth } from '@/hooks/useAuth'
 
 type AuthMode = 'login' | 'register'
 
-const DEMO_ACCOUNTS = [
-  {
-    role: 'MANAGER',
-    label: 'Manager',
-    name: 'Trần Thị Lan',
-    phone: '0905222333',
-    password: 'Admin@123',
-  },
-  {
-    role: 'CHEF',
-    label: 'Chef',
-    name: 'Chef Marco Pierre',
-    phone: '0905111222',
-    password: 'Admin@123',
-  },
-  {
-    role: 'CASHIER',
-    label: 'Cashier',
-    name: 'Elena Rostova',
-    phone: '0905555666',
-    password: 'Admin@123',
-  },
-] as const
-
 export default function LoginScreen() {
   const { width } = useWindowDimensions()
   const isWideScreen = width >= 900
@@ -49,25 +25,15 @@ export default function LoginScreen() {
 
   const [activeTab, setActiveTab] = useState<AuthMode>('login')
   const [fullName, setFullName] = useState('')
+  const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const [selectedDemoRole, setSelectedDemoRole] = useState<string | null>(null)
-
   const normalizedPhone = phone.replace(/[\s()-]/g, '')
+  const normalizedEmail = email.trim().toLowerCase()
 
-  // Chọn tài khoản demo và tự động điền thông tin
-  const handleSelectDemo = (account: (typeof DEMO_ACCOUNTS)[number]) => {
-    setActiveTab('login')
-    setPhone(account.phone)
-    setPassword(account.password)
-    setSelectedDemoRole(account.role)
-    setErrorMessage('')
-  }
-
-  // Xử lý đăng nhập / đăng ký
   const handleSubmit = async () => {
     setErrorMessage('')
 
@@ -87,6 +53,11 @@ export default function LoginScreen() {
         return
       }
 
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+        setErrorMessage('Please enter a valid email address.')
+        return
+      }
+
       if (password !== confirmPassword) {
         setErrorMessage('The passwords do not match.')
         return
@@ -100,6 +71,7 @@ export default function LoginScreen() {
         await register({
           fullName: fullName.trim(),
           phone: normalizedPhone,
+          email: normalizedEmail,
           password,
         })
         setActiveTab('login')
@@ -108,21 +80,22 @@ export default function LoginScreen() {
 
       // RootNavigator tự chuyển màn hình dựa trên trạng thái Auth Store.
     } catch (error) {
+      const authError = error as {
+        message?: string
+        response?: { data?: { message?: string | string[] } }
+      }
       const responseMessage = (
-        error as {
-          response?: {
-            data?: {
-              message?: string | string[]
-            }
-          }
-        }
-      ).response?.data?.message
+        authError.response?.data?.message
+      )
+      const networkMessage = authError.message?.toLowerCase().includes('network')
+        ? 'Cannot reach the ROMS API. Set EXPO_PUBLIC_API_URL to the computer LAN address on a physical phone.'
+        : undefined
 
       setErrorMessage(
         Array.isArray(responseMessage)
           ? responseMessage.join(' ')
           : responseMessage ||
-              'Unable to authenticate. Please check your details and try again.',
+              networkMessage || 'Unable to authenticate. Please check your details and try again.',
       )
     } finally {
       setIsSubmitting(false)
@@ -132,7 +105,6 @@ export default function LoginScreen() {
   const switchMode = (mode: AuthMode) => {
     setActiveTab(mode)
     setErrorMessage('')
-    setSelectedDemoRole(null)
   }
 
   return (
@@ -244,6 +216,25 @@ export default function LoginScreen() {
                 </View>
               )}
 
+              {activeTab === 'register' && (
+                <View style={styles.field}>
+                  <Text style={styles.fieldLabel}>Email address</Text>
+                  <TextInput
+                    value={email}
+                    onChangeText={setEmail}
+                    placeholder="Enter your email address"
+                    placeholderTextColor="#b8b2aa"
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    autoComplete="email"
+                    textContentType="emailAddress"
+                    style={styles.input}
+                    editable={!isSubmitting}
+                    returnKeyType="next"
+                  />
+                </View>
+              )}
+
               {/* PHONE */}
               <View style={styles.field}>
                 <Text style={styles.fieldLabel}>Phone number</Text>
@@ -252,8 +243,7 @@ export default function LoginScreen() {
                   value={phone}
                   onChangeText={(value) => {
                     setPhone(value)
-                    setSelectedDemoRole(null)
-                  }}
+                                  }}
                   placeholder="Enter your phone number"
                   placeholderTextColor="#b8b2aa"
                   keyboardType="phone-pad"
@@ -272,8 +262,7 @@ export default function LoginScreen() {
                   value={password}
                   onChangeText={(value) => {
                     setPassword(value)
-                    setSelectedDemoRole(null)
-                  }}
+                                  }}
                   placeholder="Enter your password"
                   placeholderTextColor="#b8b2aa"
                   secureTextEntry
@@ -344,82 +333,6 @@ export default function LoginScreen() {
                       : 'Register'}
                 </Text>
               </Pressable>
-
-              {/* QUICK DEMO ACCOUNTS - LOGIN ONLY */}
-              {activeTab === 'login' && (
-                <View style={styles.demoSection}>
-                  <View style={styles.demoHeading}>
-                    <View style={styles.demoDivider} />
-
-                    <Text style={styles.demoTitle}>
-                      QUICK DEMO ACCOUNTS
-                    </Text>
-
-                    <View style={styles.demoDivider} />
-                  </View>
-
-                  <Text style={styles.demoDescription}>
-                    Select an account to autofill login details
-                  </Text>
-
-                  <View style={styles.demoAccounts}>
-                    {DEMO_ACCOUNTS.map((account) => {
-                      const isSelected =
-                        selectedDemoRole === account.role
-
-                      return (
-                        <Pressable
-                          key={account.role}
-                          onPress={() => handleSelectDemo(account)}
-                          disabled={isSubmitting}
-                          style={[
-                            styles.demoCard,
-                            isSelected && styles.demoCardSelected,
-                          ]}
-                        >
-                          <View style={styles.demoCardHeader}>
-                            <Text
-                              style={[
-                                styles.demoRole,
-                                isSelected &&
-                                  styles.demoRoleSelected,
-                              ]}
-                            >
-                              {account.label}
-                            </Text>
-
-                            <View
-                              style={[
-                                styles.demoBadge,
-                                isSelected &&
-                                  styles.demoBadgeSelected,
-                              ]}
-                            >
-                              <Text
-                                style={[
-                                  styles.demoBadgeText,
-                                  isSelected &&
-                                    styles.demoBadgeTextSelected,
-                                ]}
-                              >
-                                {isSelected ? 'SELECTED' : 'DEMO'}
-                              </Text>
-                            </View>
-                          </View>
-
-                          <Text style={styles.demoName}>
-                            {account.name}
-                          </Text>
-
-                          <Text style={styles.demoPhone}>
-                            {account.phone}
-                          </Text>
-                        </Pressable>
-                      )
-                    })}
-                  </View>
-                </View>
-              )}
 
               {/* FOOTER */}
               <Text style={styles.footerText}>
@@ -645,112 +558,6 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontWeight: '700',
     fontSize: 14,
-  },
-
-  // QUICK DEMO ACCOUNTS
-  demoSection: {
-    marginTop: 30,
-  },
-
-  demoHeading: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-
-  demoDivider: {
-    flex: 1,
-    height: 1,
-    backgroundColor: '#e7e5e4',
-  },
-
-  demoTitle: {
-    color: '#a8a29e',
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 1.2,
-  },
-
-  demoDescription: {
-    color: '#a8a29e',
-    fontSize: 11,
-    textAlign: 'center',
-    marginTop: 10,
-    marginBottom: 14,
-  },
-
-  demoAccounts: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-  },
-
-  demoCard: {
-    flexGrow: 1,
-    flexBasis: '30%',
-    minWidth: 95,
-    borderWidth: 1,
-    borderColor: '#e7e5e4',
-    borderRadius: 12,
-    padding: 11,
-    backgroundColor: '#ffffff',
-  },
-
-  demoCardSelected: {
-    borderColor: '#f97316',
-    backgroundColor: '#fff7ed',
-  },
-
-  demoCardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: 4,
-  },
-
-  demoRole: {
-    color: '#292524',
-    fontSize: 12,
-    fontWeight: '800',
-  },
-
-  demoRoleSelected: {
-    color: '#ea580c',
-  },
-
-  demoBadge: {
-    backgroundColor: '#f5f5f4',
-    borderRadius: 5,
-    paddingHorizontal: 5,
-    paddingVertical: 3,
-  },
-
-  demoBadgeSelected: {
-    backgroundColor: '#ffedd5',
-  },
-
-  demoBadgeText: {
-    color: '#78716c',
-    fontSize: 8,
-    fontWeight: '800',
-  },
-
-  demoBadgeTextSelected: {
-    color: '#c2410c',
-  },
-
-  demoName: {
-    color: '#57534e',
-    fontSize: 10,
-    marginTop: 10,
-    fontWeight: '600',
-  },
-
-  demoPhone: {
-    color: '#a8a29e',
-    fontSize: 10,
-    marginTop: 4,
   },
 
   // FOOTER

@@ -24,6 +24,14 @@ export interface Order {
   orderCode?: string
   tableId: string
   table: Table
+  sessionId?: string
+  session?: {
+    id: string
+    sessionCode?: string
+    customerCount?: number
+    table?: { id: string; tableNumber?: string | number; floor?: number } | null
+  } | null
+  orderItems?: OrderItem[]
   customerId: string | null
   waiterId: string | null
   waiter: User | null
@@ -63,6 +71,8 @@ export interface ProcessPaymentPayload {
   memberPhone?: string
   couponCode?: string
   splitCount?: number
+  idempotencyKey?: string
+  amountPaid?: number
 }
 
 /** Response KDS — simplified order for kitchen display */

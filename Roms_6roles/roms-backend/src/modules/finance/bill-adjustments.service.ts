@@ -84,6 +84,91 @@ function role(user: AuthenticatedUser, ...roles: RoleName[]) {
 export class BillAdjustmentsService {
   constructor(private readonly prisma: PrismaService) {}
 
+  async eligiblePromotions(sessionId: string, actor: AuthenticatedUser) {
+    role(actor, RoleName.CASHIER);
+    const session = await this.prisma.diningSession.findUnique({
+      where: { id: sessionId },
+      select: { id: true, status: true },
+    });
+    if (!session) throw new NotFoundException('Dining session not found');
+    if (session.status !== 'OPEN' && session.status !== 'PAYING') {
+      return { subtotal: '0.00', promotions: [] };
+    }
+
+    const bills = await this.prisma.bill.findMany({
+      where: { sessionId, status: { not: 'VOIDED' } },
+      select: {
+        id: true,
+        status: true,
+        subtotalAmount: true,
+        promotionId: true,
+        discountAmount: true,
+        _count: { select: { payments: true } },
+      },
+    });
+    if (bills.length > 1) return { subtotal: '0.00', promotions: [] };
+    const bill = bills[0];
+    const subtotal = bill?.subtotalAmount ?? (await this.prisma.orderItem.findMany({
+      where: { order: { sessionId, status: { not: 'CANCELLED' } }, itemStatus: 'SERVED' },
+      select: { quantity: true, unitPrice: true },
+    })).reduce(
+      (sum, line) => sum.plus(line.unitPrice.mul(line.quantity)),
+      zero(),
+    );
+    if (!subtotal.gt(0)) return { subtotal: subtotal.toFixed(2), promotions: [] };
+    if (bill && (bill.status !== 'UNPAID' || bill.promotionId || !bill.discountAmount.isZero() || bill._count.payments)) {
+      return { subtotal: subtotal.toFixed(2), promotions: [] };
+    }
+    if (bill) {
+      const events = await this.prisma.auditLog.findMany({
+        where: { entityName: 'bills', entityId: bill.id, action: { in: [request, decision, applied, 'BILL_SPLIT_CHILD'] } },
+        select: fields,
+      });
+      if (events.some(event => event.action === 'BILL_SPLIT_CHILD' && values(event).discountAllocated) ||
+          discountHistory(events).some(item => item.status !== 'REJECTED')) {
+        return { subtotal: subtotal.toFixed(2), promotions: [] };
+      }
+    }
+
+    const now = new Date();
+    const promotions = await this.prisma.promotion.findMany({
+      where: { isActive: true, startDate: { lte: now }, endDate: { gte: now } },
+      orderBy: [{ endDate: 'asc' }, { code: 'asc' }],
+      select: {
+        id: true,
+        code: true,
+        description: true,
+        discountPercent: true,
+        discountAmount: true,
+        maxDiscount: true,
+        minOrderAmount: true,
+        startDate: true,
+        endDate: true,
+        isActive: true,
+      },
+    });
+    return {
+      subtotal: subtotal.toFixed(2),
+      promotions: promotions.flatMap(promotion => {
+        try {
+          const discount = promotionDiscount(promotion as Promotion, subtotal);
+          return [{
+            id: promotion.id,
+            code: promotion.code,
+            description: promotion.description,
+            discountAmount: discount.toFixed(2),
+            finalAmount: subtotal.minus(discount).toFixed(2),
+            minOrderAmount: promotion.minOrderAmount?.toFixed(2) ?? null,
+            startDate: promotion.startDate,
+            endDate: promotion.endDate,
+          }];
+        } catch {
+          return [];
+        }
+      }),
+    };
+  }
+
   private change<T>(id: string, actor: AuthenticatedUser, permission: 'BILL_CREATE' | 'PROMOTION_MANAGE',
     work: (tx: Tx, bill: Bill, events: Event[]) => Promise<T>) {
     const required = permission === 'BILL_CREATE' ? RoleName.CASHIER : RoleName.MANAGER;

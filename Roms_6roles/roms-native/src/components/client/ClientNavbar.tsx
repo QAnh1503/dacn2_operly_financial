@@ -112,7 +112,7 @@ export default function ClientNavbar({
 
   const openProfile = () => {
     setIsAccountMenuOpen(false)
-    navigate('MyReservations')
+    navigate('CustomerProfile')
   }
 
   const handleLogout = () => {

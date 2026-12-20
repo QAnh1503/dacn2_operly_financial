@@ -1,4 +1,5 @@
 import apiClient from '@/services/api.client'
+import { billingService } from '@/services/modules/billingService'
 import type {
   Order,
   CreateOrderPayload,
@@ -20,16 +21,66 @@ type OrderDetail = Pick<Order, 'id' | 'orderCode' | 'status'> & {
 }
 
 function toOrderList(payload: unknown): Order[] {
-  if (Array.isArray(payload)) return payload as Order[]
+  const normalize = (rows: unknown[]): Order[] => rows.map((value) => {
+    const row = value as any
+    const items = row.items ?? row.orderItems ?? []
+    return {
+      ...row,
+      items: items.map((item: any) => ({
+        ...item,
+        note: item.note ?? item.notes ?? null,
+        status: item.status ?? item.itemStatus ?? item.item_status ?? 'PENDING',
+      })),
+      totalAmount: Number(row.totalAmount ?? 0),
+      subtotal: Number(row.subtotal ?? row.totalAmount ?? 0),
+      discountAmount: Number(row.discountAmount ?? 0),
+      sessionId: row.sessionId ?? row.session?.id,
+    } as Order
+  })
+  if (Array.isArray(payload)) return normalize(payload)
   if (payload && typeof payload === 'object' && 'data' in payload && Array.isArray((payload as { data: unknown }).data)) {
-    return (payload as { data: Order[] }).data
+    return normalize((payload as { data: unknown[] }).data)
   }
   return []
 }
 
+type OrderPage = {
+  data: Order[]
+  pagination: { page: number; pageSize: number; total: number; pageCount: number }
+}
+
+type CashPaymentResult = {
+  billId: string
+  payment: { id: string; billId: string; status: string }
+}
+
+async function getOrderPage(params?: { status?: string; sessionId?: string; page?: number; pageSize?: number }): Promise<OrderPage> {
+  const response = await apiClient.get<unknown>('/orders', { params })
+  const payload = response.data as any
+  const data = toOrderList(payload)
+  const pagination = payload?.pagination
+  return {
+    data,
+    pagination: pagination && Number.isFinite(Number(pagination.pageCount))
+      ? pagination
+      : { page: params?.page ?? 1, pageSize: params?.pageSize ?? data.length, total: data.length, pageCount: data.length ? 1 : 0 },
+  }
+}
+
 export const orderService = {
-  getAll: (params?: { status?: string; page?: number; pageSize?: number }) =>
-    apiClient.get<unknown>('/orders', { params: { pageSize: 50, ...params } }).then((r) => toOrderList(r.data)),
+  getPage: getOrderPage,
+
+  getAll: async (params?: { status?: string; page?: number; pageSize?: number }): Promise<Order[]> => {
+    if (params?.page) return (await getOrderPage({ ...params, pageSize: params.pageSize ?? 50 })).data
+    const pageSize = params?.pageSize ?? 50
+    const first = await getOrderPage({ ...params, page: 1, pageSize })
+    const all = [...first.data]
+    for (let page = 2; page <= first.pagination.pageCount; page += 1) {
+      const next = await getOrderPage({ ...params, page, pageSize })
+      all.push(...next.data)
+    }
+    return all
+  },
 
   // Customer / Waiter
   create: (payload: CreateOrderPayload) =>
@@ -43,13 +94,21 @@ export const orderService = {
   createCustomerOrder: (payload: Pick<CreateOrderPayload, 'items'> & { qrToken: string; sessionId: string }) =>
     apiClient.post<OrderDetail>('/customer/orders', payload).then((r) => r.data),
 
-  getByTable: (tableId: string) =>
-    apiClient.get<OrderDetail[]>('/orders').then(({ data }) =>
-      data.find((order) => order.session.table.id === tableId &&
-        order.status !== 'COMPLETED' && order.status !== 'CANCELLED') ?? null),
+  getByTable: (tableId: string): Promise<OrderDetail | null> =>
+    orderService.getAll().then((data) => {
+      const order = data.find((row: any) => row.session?.table?.id === tableId &&
+        row.status !== 'COMPLETED' && row.status !== 'CANCELLED')
+      return (order as unknown as OrderDetail | undefined) ?? null
+    }),
 
   getById: (id: string) =>
     apiClient.get<OrderDetail>(`/orders/${id}`).then((r) => r.data),
+
+  serveItem: (orderId: string, itemId: string) =>
+    apiClient.post(`/orders/${orderId}/items/${itemId}/serve`, {}).then((r) => r.data),
+
+  callCashier: (sessionId: string) =>
+    apiClient.post(`/operations/sessions/${sessionId}/payment-call`, {}).then((r) => r.data),
 
   addItems: (orderId: string, payload: AddOrderItemsPayload) =>
     apiClient.post<Order>(`/orders/${orderId}/items`, payload).then((r) => r.data),
@@ -75,14 +134,46 @@ export const orderService = {
     apiClient.post(`/kitchen/order-items/${itemId}/priority`, {}).then((r) => r.data),
 
   // Cashier
-  getPendingPayment: () =>
-    apiClient.get<unknown>('/orders?pageSize=50').then((r) => {
-      const list = toOrderList(r.data)
-      return list.filter((o: any) => o.status === 'SERVED' || o.status === 'IN_PROGRESS' || o.status === 'CONFIRMED')
-    }),
+  getPendingPayment: async () => {
+    const [list, bills] = await Promise.all([
+      orderService.getAll(),
+      billingService.getHistory(),
+    ])
+    const billsBySession = new Map<string, typeof bills>()
+    for (const bill of bills) {
+      if (bill.status === 'VOIDED') continue
+      const sessionBills = billsBySession.get(bill.sessionId) ?? []
+      sessionBills.push(bill)
+      billsBySession.set(bill.sessionId, sessionBills)
+    }
+    const settledSessions = new Set(
+      [...billsBySession.entries()]
+        .filter(([, sessionBills]) => sessionBills.length > 0 && sessionBills.every((bill) => bill.status === 'PAID'))
+        .map(([id]) => id),
+    )
+    return list.filter((order: any) => {
+      const sessionId = order.sessionId ?? order.session?.id
+      return ['SERVED', 'COMPLETED'].includes(order.status) && !settledSessions.has(sessionId)
+    })
+  },
 
-  processPayment: (sessionId: string, payload: ProcessPaymentPayload) =>
-    apiClient.post<Order>(`/bills`, { sessionId, ...payload }).then((r) => r.data),
+  processPayment: async (sessionId: string, payload: ProcessPaymentPayload): Promise<CashPaymentResult> => {
+    if (payload.paymentMethod !== 'CASH') {
+      throw new Error('Bank transfer QR and e-wallet payments are not configured for this backend.')
+    }
+
+    let bill = await billingService.ensureForSession(sessionId)
+    if (payload.couponCode && !bill.promotionId) {
+      bill = await billingService.applyPromotion(bill.id, payload.couponCode)
+    }
+
+    const payment = await billingService.recordCashPayment(
+      bill.id,
+      payload.amountPaid ?? Number(bill.finalAmount),
+      payload.idempotencyKey ?? `cash-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    )
+    return { billId: bill.id, payment }
+  },
 
   voidOrder: (orderId: string, managerPasscode: string) =>
     apiClient

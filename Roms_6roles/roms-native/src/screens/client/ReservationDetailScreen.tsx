@@ -27,6 +27,7 @@ import {
 import { useClientLocale } from '@/contexts/ClientLocaleContext'
 import { reservationService } from '@/services/modules/reservationService'
 import { ROUTES } from '@/constants/routes'
+import { formatCustomerUSD } from '@/utils/formatCustomerUSD'
 
 interface ReservationDetailRouteParams {
   reservationId?: string
@@ -98,7 +99,7 @@ function formatDateTime(value: string) {
 
 function formatMoney(value: unknown) {
   const amount = Number(value ?? 0)
-  return `$${Number.isFinite(amount) ? amount.toFixed(2) : '0.00'}`
+  return formatCustomerUSD(Number.isFinite(amount) ? amount : 0)
 }
 
 export default function ReservationDetailScreen() {
@@ -189,11 +190,6 @@ export default function ReservationDetailScreen() {
 
   const StatusIcon = status.icon
 
-  const qrCodeUrl =
-    `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(
-      reservation.id,
-    )}`
-
   const reservationItems = reservation.reservationItems ?? []
 
   return (
@@ -269,27 +265,6 @@ export default function ReservationDetailScreen() {
                     ? 'Đã bị hủy'
                     : 'Đang chờ nhà hàng xác nhận',
               status.label,
-            )}
-          </Text>
-        </View>
-
-        <View style={styles.qrSection}>
-          <Text style={styles.qrTitle}>
-            {t('Mã QR check-in', 'Check-in QR Code')}
-          </Text>
-
-          <View style={styles.qrImageContainer}>
-            <Image
-              source={{ uri: qrCodeUrl }}
-              style={styles.qrImage}
-              resizeMode="contain"
-            />
-          </View>
-
-          <Text style={styles.qrDescription}>
-            {t(
-              'Đưa mã QR này cho nhân viên phục vụ khi đến nhà hàng để nhận bàn.',
-              'Present this QR code to the staff when you arrive to be seated.',
             )}
           </Text>
         </View>
@@ -436,7 +411,7 @@ export default function ReservationDetailScreen() {
                 const quantity = Number(item.quantity ?? 0)
 
                 return (
-                  <View key={item.id} style={styles.preOrderItem}>
+                  <View key={`${item.reservationId ?? reservation.id}-${item.menuItemId}`} style={styles.preOrderItem}>
                     {item.menuItem?.imageUrl ? (
                       <Image
                         source={{ uri: item.menuItem.imageUrl }}
@@ -701,49 +676,6 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     flexShrink: 1,
     textAlign: 'center',
-  },
-
-  qrSection: {
-    width: '100%',
-    maxWidth: 340,
-    alignSelf: 'center',
-    alignItems: 'center',
-    backgroundColor: '#FAFAF9',
-    borderWidth: 1,
-    borderColor: '#E7E5E4',
-    borderRadius: 18,
-    padding: 18,
-    gap: 12,
-  },
-
-  qrTitle: {
-    color: '#44403C',
-    fontSize: 14,
-    fontWeight: '800',
-  },
-
-  qrImageContainer: {
-    width: 164,
-    height: 164,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    padding: 5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-
-  qrImage: {
-    width: 150,
-    height: 150,
-  },
-
-  qrDescription: {
-    width: '100%',
-    color: '#78716C',
-    fontSize: 11,
-    fontWeight: '600',
-    textAlign: 'center',
-    lineHeight: 18,
   },
 
   detailsSection: {

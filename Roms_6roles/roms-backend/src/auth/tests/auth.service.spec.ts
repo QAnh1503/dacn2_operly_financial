@@ -9,7 +9,7 @@ import { AuthService } from '../auth.service.js';
 describe('AuthService', () => {
   let service: AuthService;
   let prismaMock: {
-    user: { findFirst: ReturnType<typeof vi.fn>; findUnique: ReturnType<typeof vi.fn> };
+    user: { findFirst: ReturnType<typeof vi.fn>; findUnique: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn> };
     refreshToken: {
       create: ReturnType<typeof vi.fn>;
       findFirst: ReturnType<typeof vi.fn>;
@@ -21,7 +21,7 @@ describe('AuthService', () => {
 
   beforeEach(() => {
     prismaMock = {
-      user: { findFirst: vi.fn(), findUnique: vi.fn() },
+      user: { findFirst: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
       refreshToken: {
         create: vi.fn(),
         findFirst: vi.fn(),
@@ -112,13 +112,14 @@ describe('AuthService', () => {
 });
 
 describe('customer registration', () => {
-  const dto = { phone: '0123456789', fullName: 'Fixture', password: 'only-a-fixture', role: 'ADMIN' };
+  const dto = { phone: '0123456789', fullName: 'Fixture', email: 'fixture@example.com', password: 'only-a-fixture', role: 'ADMIN' };
   it('persists only a customer and an actor audit, never credentials in the response', async () => {
     const tx = { user: { create: vi.fn().mockResolvedValue({ id: 'new' }) }, auditLog: { create: vi.fn() } };
     const service = new AuthService({ $transaction: (fn: any) => fn(tx) } as any, {} as JwtService);
     expect(await service.register(dto)).toEqual({ id: 'new' });
     const data = tx.user.create.mock.calls[0][0].data;
     expect(data.role.connect.name).toBe('CUSTOMER');
+    expect(data.email).toBe(dto.email);
     expect(await bcrypt.compare(dto.password, data.passwordHash)).toBe(true);
     expect(tx.auditLog.create).toHaveBeenCalledWith({ data: { userId: 'new', entityId: 'new', entityName: 'users', action: 'CUSTOMER_REGISTERED' } });
   });
@@ -126,5 +127,27 @@ describe('customer registration', () => {
   it('rejects bcrypt byte truncation before writing', async () => {
     const service = new AuthService({} as PrismaService, {} as JwtService);
     await expect(service.register({ ...dto, password: 'đ'.repeat(37) })).rejects.toThrow(BadRequestException);
+  });
+});
+
+describe('authenticated profile updates', () => {
+  it('updates only the current user fields and normalizes email without exposing credentials', async () => {
+    const updated = {
+      id: 'customer-id', fullName: 'New Name', phone: '0123456789', email: 'person@example.com',
+      avatarUrl: null, isActive: true, createdAt: new Date(), updatedAt: new Date(),
+      role: { name: RoleName.CUSTOMER },
+    };
+    prismaMock.user.update.mockResolvedValue(updated);
+
+    const result = await service.updateProfile('customer-id', {
+      fullName: ' New Name ', phone: ' 0123456789 ', email: ' Person@Example.com ',
+    });
+
+    expect(prismaMock.user.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'customer-id' },
+      data: { fullName: 'New Name', phone: '0123456789', email: 'person@example.com' },
+    }));
+    expect(result).toEqual({ ...updated, role: RoleName.CUSTOMER });
+    expect(result).not.toHaveProperty('passwordHash');
   });
 });

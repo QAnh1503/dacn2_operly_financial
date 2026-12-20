@@ -1,0 +1,1124 @@
+
+import React, { useState } from 'react'
+import {
+  Modal,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  useWindowDimensions,
+} from 'react-native'
+
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+
+import {
+  ChefHat,
+  Search,
+  ShoppingBag,
+  Globe,
+  CalendarDays,
+  UserRound,
+  LogOut,
+  Menu,
+  X,
+} from 'lucide-react-native'
+
+import { useAuth } from '@/hooks/useAuth'
+import { useCartStore } from '@/stores/cartStore'
+import { useClientLocale } from '@/contexts/ClientLocaleContext'
+import { ROUTES } from '@/constants/routes'
+
+interface ClientNavbarProps {
+  navigation: any
+}
+
+const COLORS = {
+  orange: '#F97316',
+  dark: '#292524',
+  text: '#44403C',
+  muted: '#78716C',
+  white: '#FFFFFF',
+  border: '#E7E5E4',
+  lightOrange: '#FFF7ED',
+  red: '#DC2626',
+  lightRed: '#FEF2F2',
+}
+
+const MENU_WIDTH = 250
+
+export default function ClientNavbar({
+  navigation,
+}: ClientNavbarProps) {
+  const { width } = useWindowDimensions()
+  const insets = useSafeAreaInsets()
+
+  const { user, logout } = useAuth()
+  const { locale, toggleLocale, t } = useClientLocale()
+
+  const cartItems = useCartStore((state) => state.items)
+
+  const cartQuantity = cartItems.reduce(
+    (total, item) => total + item.quantity,
+    0,
+  )
+
+  const [isSearchOpen, setIsSearchOpen] = useState(false)
+  const [searchTerm, setSearchTerm] = useState('')
+
+  const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false)
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false)
+  const [isLoggingOut, setIsLoggingOut] = useState(false)
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
+
+  const isMobile = width < 768
+  const isCompact = width < 900
+
+  // Safe area cho iPhone có Dynamic Island / notch
+  const safeTop = isMobile ? insets.top : 0
+
+  const navigate = (screen: string, params?: object) => {
+    navigation.navigate(screen, params)
+  }
+
+  const navItems = [
+    {
+      label: t('Trang chủ', 'Home'),
+      screen: 'Home',
+    },
+    {
+      label: t('Thực đơn', 'Menu'),
+      screen: ROUTES.CLIENT.MENU,
+    },
+    {
+      label: t('Đặt bàn', 'Reservation'),
+      screen: ROUTES.RESERVATION,
+    },
+    {
+      label: t('Giới thiệu', 'About'),
+      screen: 'About',
+    },
+  ]
+
+  const openAccountMenu = () => {
+    if (!user) return
+    setIsAccountMenuOpen(true)
+  }
+
+  const openReservations = () => {
+    setIsAccountMenuOpen(false)
+    navigate('MyReservations')
+  }
+
+  const openProfile = () => {
+    setIsAccountMenuOpen(false)
+    navigate('MyReservations')
+  }
+
+  const handleLogout = () => {
+    setIsAccountMenuOpen(false)
+    setShowLogoutConfirm(true)
+  }
+
+  const handleConfirmLogout = async () => {
+    if (isLoggingOut) return
+
+    try {
+      setIsLoggingOut(true)
+      await logout()
+      setShowLogoutConfirm(false)
+    } catch (error) {
+      console.error('Logout error:', error)
+    } finally {
+      setIsLoggingOut(false)
+    }
+  }
+
+  const handleSearch = () => {
+    const query = searchTerm.trim()
+
+    setIsSearchOpen(false)
+    setIsMobileMenuOpen(false)
+
+    if (query) {
+      navigate(ROUTES.CLIENT.MENU, {
+        search: query,
+      })
+    } else {
+      navigate(ROUTES.CLIENT.MENU)
+    }
+
+    setSearchTerm('')
+  }
+
+  return (
+    <>
+      <View
+        style={[
+          styles.container,
+          {
+            paddingTop: safeTop,
+          },
+        ]}
+      >
+        {/* MAIN HEADER */}
+        <View
+          style={[
+            styles.header,
+            isMobile && styles.mobileHeader,
+            {
+              paddingHorizontal: isMobile
+                ? 12
+                : isCompact
+                  ? 20
+                  : 40,
+            },
+          ]}
+        >
+          {/* LOGO */}
+          <Pressable
+            style={styles.brand}
+            onPress={() => {
+              setIsMobileMenuOpen(false)
+              navigate('Home')
+            }}
+          >
+            <View
+              style={[
+                styles.logoIcon,
+                isMobile && styles.mobileLogoIcon,
+              ]}
+            >
+              <ChefHat
+                size={isMobile ? 23 : 29}
+                color={COLORS.orange}
+                strokeWidth={2}
+              />
+            </View>
+
+            <View>
+              <Text
+                style={[
+                  styles.logoText,
+                  isMobile && styles.mobileLogoText,
+                ]}
+              >
+                ROMS
+              </Text>
+
+              <Text style={styles.logoSubText}>
+                RESTAURANT
+              </Text>
+            </View>
+          </Pressable>
+
+          {/* DESKTOP NAVIGATION */}
+          {!isMobile && (
+            <View
+              style={[
+                styles.navigation,
+                isCompact && styles.compactNavigation,
+              ]}
+            >
+              {navItems.map((item) => (
+                <Pressable
+                  key={item.screen}
+                  style={styles.navItem}
+                  onPress={() => navigate(item.screen)}
+                >
+                  <Text style={styles.navText}>
+                    {item.label}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          )}
+
+          {/* RIGHT ACTIONS */}
+          <View
+            style={[
+              styles.actions,
+              isMobile && styles.mobileActions,
+            ]}
+          >
+            {/* SEARCH - DESKTOP */}
+            {!isMobile && (
+              <Pressable
+                style={styles.iconButton}
+                onPress={() =>
+                  setIsSearchOpen((prev) => !prev)
+                }
+                accessibilityLabel="Search"
+              >
+                <Search
+                  size={23}
+                  color={COLORS.dark}
+                />
+              </Pressable>
+            )}
+
+            {/* LANGUAGE */}
+            <Pressable
+              style={[
+                styles.languageButton,
+                isMobile && styles.mobileLanguageButton,
+              ]}
+              onPress={toggleLocale}
+              accessibilityLabel="Change language"
+            >
+              <Globe
+                size={isMobile ? 15 : 18}
+                color={COLORS.orange}
+              />
+
+              <Text
+                style={[
+                  styles.languageText,
+                  isMobile && styles.mobileLanguageText,
+                  locale === 'en' && styles.activeLanguage,
+                ]}
+              >
+                EN
+              </Text>
+
+              <Text style={styles.languageDivider}>
+                |
+              </Text>
+
+              <Text
+                style={[
+                  styles.languageText,
+                  isMobile && styles.mobileLanguageText,
+                  locale === 'vi' && styles.activeLanguage,
+                ]}
+              >
+                VI
+              </Text>
+            </Pressable>
+
+            {/* CART */}
+            <Pressable
+              style={[
+                styles.iconButton,
+                isMobile && styles.mobileIconButton,
+              ]}
+              onPress={() => navigate(ROUTES.CLIENT.CART)}
+              accessibilityLabel="Shopping cart"
+            >
+              <ShoppingBag
+                size={isMobile ? 21 : 23}
+                color={COLORS.dark}
+              />
+
+              {cartQuantity > 0 && (
+                <View style={styles.cartBadge}>
+                  <Text style={styles.cartBadgeText}>
+                    {cartQuantity > 99 ? '99+' : cartQuantity}
+                  </Text>
+                </View>
+              )}
+            </Pressable>
+
+            {/* ACCOUNT */}
+            {user && (
+              <Pressable
+                style={[
+                  styles.accountButton,
+                  isMobile && styles.mobileAccountButton,
+                ]}
+                onPress={openAccountMenu}
+                accessibilityLabel="My account"
+              >
+                <Text
+                  style={[
+                    styles.accountInitial,
+                    isMobile && styles.mobileAccountInitial,
+                  ]}
+                >
+                  {user.fullName?.trim()?.charAt(0).toUpperCase() || 'U'}
+                </Text>
+              </Pressable>
+            )}
+
+            {/* MOBILE MENU BUTTON */}
+            {isMobile && (
+              <Pressable
+                style={styles.mobileMenuButton}
+                onPress={() => {
+                  setIsMobileMenuOpen((prev) => !prev)
+                  setIsSearchOpen(false)
+                }}
+                accessibilityLabel="Toggle navigation menu"
+              >
+                {isMobileMenuOpen ? (
+                  <X size={24} color={COLORS.dark} />
+                ) : (
+                  <Menu size={24} color={COLORS.dark} />
+                )}
+              </Pressable>
+            )}
+          </View>
+        </View>
+
+        {/* MOBILE NAVIGATION */}
+        {isMobile && isMobileMenuOpen && (
+          <View style={styles.mobileNavigation}>
+            {navItems.map((item) => (
+              <Pressable
+                key={item.screen}
+                style={styles.mobileNavItem}
+                onPress={() => {
+                  setIsMobileMenuOpen(false)
+                  navigate(item.screen)
+                }}
+              >
+                <Text style={styles.mobileNavText}>
+                  {item.label}
+                </Text>
+              </Pressable>
+            ))}
+
+            <View style={styles.mobileNavDivider} />
+
+            <Pressable
+              style={styles.mobileSearchButton}
+              onPress={() => {
+                setIsMobileMenuOpen(false)
+                setIsSearchOpen(true)
+              }}
+            >
+              <Search
+                size={19}
+                color={COLORS.orange}
+              />
+
+              <Text style={styles.mobileSearchText}>
+                {t('Tìm kiếm món ăn', 'Search dishes')}
+              </Text>
+            </Pressable>
+          </View>
+        )}
+
+        {/* SEARCH INPUT */}
+        {isSearchOpen && (
+          <View style={styles.searchContainer}>
+            <View style={styles.searchBox}>
+              <Search
+                size={19}
+                color={COLORS.orange}
+              />
+
+              <TextInput
+                style={styles.searchInput}
+                value={searchTerm}
+                onChangeText={setSearchTerm}
+                placeholder={t(
+                  'Tìm món ăn và danh mục...',
+                  'Search dishes and categories...',
+                )}
+                placeholderTextColor={COLORS.muted}
+                returnKeyType="search"
+                onSubmitEditing={handleSearch}
+              />
+
+              <Pressable onPress={handleSearch}>
+                <Text style={styles.searchAction}>
+                  {t('Tìm', 'Search')}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                onPress={() => {
+                  setIsSearchOpen(false)
+                  setSearchTerm('')
+                }}
+              >
+                <Text style={styles.closeSearch}>
+                  {t('Đóng', 'Close')}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        )}
+      </View>
+
+      {/* ACCOUNT DROPDOWN */}
+      <Modal
+        visible={isAccountMenuOpen}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setIsAccountMenuOpen(false)}
+      >
+        <View style={styles.accountModalRoot}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setIsAccountMenuOpen(false)}
+          />
+
+          <View
+            style={[
+              styles.accountMenu,
+              {
+                top: isMobile ? safeTop + 78 : 94,
+                right: isCompact ? 12 : 40,
+                width: Math.min(MENU_WIDTH, width - 24),
+              },
+            ]}
+          >
+            <View style={styles.accountInfo}>
+              <Text
+                style={styles.accountName}
+                numberOfLines={1}
+              >
+                {user?.fullName || 'Account'}
+              </Text>
+
+              <Text
+                style={styles.accountContact}
+                numberOfLines={1}
+              >
+                {user?.phone || user?.email || ''}
+              </Text>
+            </View>
+
+            <Pressable
+              style={styles.menuItem}
+              onPress={openReservations}
+            >
+              <CalendarDays
+                size={19}
+                color={COLORS.text}
+              />
+
+              <Text style={styles.menuItemText}>
+                {t('Đặt bàn của tôi', 'My Reservations')}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              style={styles.menuItem}
+              onPress={openProfile}
+            >
+              <UserRound
+                size={19}
+                color={COLORS.text}
+              />
+
+              <Text style={styles.menuItemText}>
+                {t('Hồ sơ cá nhân', 'My Profile')}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              style={styles.logoutItem}
+              onPress={handleLogout}
+            >
+              <LogOut
+                size={19}
+                color={COLORS.red}
+              />
+
+              <Text style={styles.logoutText}>
+                {t('Đăng xuất', 'Log Out')}
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+
+      {/* LOGOUT CONFIRMATION */}
+      <Modal
+        visible={showLogoutConfirm}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => {
+          if (!isLoggingOut) {
+            setShowLogoutConfirm(false)
+          }
+        }}
+      >
+        <View style={styles.logoutOverlay}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            disabled={isLoggingOut}
+            onPress={() => setShowLogoutConfirm(false)}
+          />
+
+          <View style={styles.logoutModal}>
+            <View style={styles.logoutIcon}>
+              <LogOut
+                size={24}
+                color={COLORS.red}
+              />
+            </View>
+
+            <Text style={styles.logoutTitle}>
+              {t(
+                'Xác nhận đăng xuất',
+                'Sign Out Confirmation',
+              )}
+            </Text>
+
+            <Text style={styles.logoutDescription}>
+              {t(
+                'Bạn có chắc chắn muốn đăng xuất khỏi tài khoản này không?',
+                'Are you sure you want to sign out of this account?',
+              )}
+            </Text>
+
+            {user && (
+              <View style={styles.logoutUser}>
+                <View style={styles.logoutAvatar}>
+                  <Text style={styles.logoutAvatarText}>
+                    {user.fullName?.trim()?.charAt(0).toUpperCase() || 'U'}
+                  </Text>
+                </View>
+
+                <View style={styles.logoutUserContent}>
+                  <Text
+                    style={styles.logoutUserName}
+                    numberOfLines={1}
+                  >
+                    {user.fullName}
+                  </Text>
+
+                  <Text
+                    style={styles.logoutUserContact}
+                    numberOfLines={1}
+                  >
+                    {user.phone || user.email || ''}
+                  </Text>
+                </View>
+              </View>
+            )}
+
+            <View style={styles.logoutActions}>
+              <Pressable
+                style={styles.cancelButton}
+                disabled={isLoggingOut}
+                onPress={() => setShowLogoutConfirm(false)}
+              >
+                <Text style={styles.cancelButtonText}>
+                  {t('Hủy', 'Cancel')}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                style={[
+                  styles.confirmLogoutButton,
+                  isLoggingOut && styles.disabledButton,
+                ]}
+                disabled={isLoggingOut}
+                onPress={handleConfirmLogout}
+              >
+                <LogOut
+                  size={16}
+                  color={COLORS.white}
+                />
+
+                <Text style={styles.confirmLogoutText}>
+                  {isLoggingOut
+                    ? t('Đang đăng xuất...', 'Signing out...')
+                    : t('Đăng xuất', 'Sign Out')}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </>
+  )
+}
+
+const styles = StyleSheet.create({
+  // CONTAINER
+  container: {
+    backgroundColor: COLORS.white,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+    elevation: 3,
+    zIndex: 20,
+  },
+
+  // HEADER
+  header: {
+    minHeight: 86,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 20,
+  },
+
+  mobileHeader: {
+    minHeight: 70,
+    height: 70,
+    gap: 6,
+  },
+
+  // LOGO
+  brand: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    flexShrink: 0,
+  },
+
+  logoIcon: {
+    width: 58,
+    height: 58,
+    borderRadius: 15,
+    backgroundColor: COLORS.lightOrange,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  mobileLogoIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+  },
+
+  logoText: {
+    fontSize: 25,
+    fontWeight: '900',
+    color: COLORS.dark,
+    letterSpacing: 1,
+  },
+
+  mobileLogoText: {
+    fontSize: 20,
+  },
+
+  logoSubText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: COLORS.muted,
+    letterSpacing: 2,
+  },
+
+  // DESKTOP NAVIGATION
+  navigation: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 32,
+  },
+
+  compactNavigation: {
+    gap: 14,
+  },
+
+  navItem: {
+    paddingVertical: 14,
+    paddingHorizontal: 3,
+  },
+
+  navText: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+
+  // ACTIONS
+  actions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 13,
+    flexShrink: 0,
+  },
+
+  mobileActions: {
+    gap: 5,
+  },
+
+  iconButton: {
+    width: 42,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+
+  mobileIconButton: {
+    width: 36,
+    height: 40,
+  },
+
+  // LANGUAGE
+  languageButton: {
+    height: 48,
+    paddingHorizontal: 13,
+    borderRadius: 14,
+    backgroundColor: COLORS.lightOrange,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+
+  mobileLanguageButton: {
+    height: 36,
+    paddingHorizontal: 6,
+    borderRadius: 9,
+    gap: 3,
+  },
+
+  languageText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: COLORS.muted,
+  },
+
+  mobileLanguageText: {
+    fontSize: 10,
+  },
+
+  activeLanguage: {
+    color: COLORS.orange,
+  },
+
+  languageDivider: {
+    color: '#D6D3D1',
+    fontSize: 13,
+  },
+
+  // CART
+  cartBadge: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    minWidth: 17,
+    height: 17,
+    borderRadius: 10,
+    backgroundColor: COLORS.orange,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 3,
+  },
+
+  cartBadgeText: {
+    color: COLORS.white,
+    fontSize: 9,
+    fontWeight: '900',
+  },
+
+  // ACCOUNT
+  accountButton: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: '#171717',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  mobileAccountButton: {
+    width: 34,
+    height: 34,
+  },
+
+  accountInitial: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: COLORS.orange,
+  },
+
+  mobileAccountInitial: {
+    fontSize: 15,
+  },
+
+  // MOBILE MENU
+  mobileMenuButton: {
+    width: 36,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 10,
+  },
+
+  mobileNavigation: {
+    paddingHorizontal: 18,
+    paddingTop: 8,
+    paddingBottom: 14,
+    backgroundColor: COLORS.white,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+  },
+
+  mobileNavItem: {
+    minHeight: 48,
+    justifyContent: 'center',
+    borderBottomWidth: 1,
+    borderBottomColor: '#F5F5F4',
+  },
+
+  mobileNavText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: COLORS.dark,
+  },
+
+  mobileNavDivider: {
+    height: 1,
+    backgroundColor: COLORS.border,
+    marginVertical: 8,
+  },
+
+  mobileSearchButton: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+
+  mobileSearchText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.orange,
+  },
+
+  // SEARCH
+  searchContainer: {
+    paddingHorizontal: 20,
+    paddingBottom: 12,
+  },
+
+  searchBox: {
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 14,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 13,
+    backgroundColor: COLORS.white,
+  },
+
+  searchInput: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: 13,
+    color: COLORS.dark,
+    paddingVertical: 10,
+  },
+
+  searchAction: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: COLORS.orange,
+  },
+
+  closeSearch: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.muted,
+  },
+
+  // ACCOUNT DROPDOWN
+  accountModalRoot: {
+    flex: 1,
+  },
+
+  accountMenu: {
+    position: 'absolute',
+    backgroundColor: COLORS.white,
+    borderRadius: 16,
+    padding: 8,
+    borderWidth: 1,
+    borderColor: '#F0EFED',
+    shadowColor: '#000000',
+    shadowOffset: {
+      width: 0,
+      height: 8,
+    },
+    shadowOpacity: 0.16,
+    shadowRadius: 16,
+    elevation: 12,
+  },
+
+  accountInfo: {
+    paddingHorizontal: 10,
+    paddingTop: 10,
+    paddingBottom: 13,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F0EFED',
+    marginBottom: 5,
+  },
+
+  accountName: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: COLORS.dark,
+    marginBottom: 3,
+  },
+
+  accountContact: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: COLORS.muted,
+  },
+
+  menuItem: {
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+  },
+
+  menuItemText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.text,
+  },
+
+  logoutItem: {
+    minHeight: 49,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    marginTop: 7,
+    backgroundColor: COLORS.lightRed,
+  },
+
+  logoutText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.red,
+  },
+
+  // LOGOUT CONFIRMATION
+  logoutOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+
+  logoutModal: {
+    width: '100%',
+    maxWidth: 420,
+    backgroundColor: COLORS.white,
+    borderRadius: 20,
+    padding: 24,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    elevation: 15,
+  },
+
+  logoutIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 13,
+    backgroundColor: COLORS.lightRed,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 16,
+  },
+
+  logoutTitle: {
+    fontSize: 19,
+    fontWeight: '800',
+    color: COLORS.dark,
+  },
+
+  logoutDescription: {
+    fontSize: 14,
+    color: COLORS.muted,
+    lineHeight: 21,
+    marginTop: 9,
+  },
+
+  logoutUser: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 12,
+    marginTop: 18,
+    backgroundColor: '#F5F5F4',
+    borderRadius: 12,
+  },
+
+  logoutAvatar: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#171717',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  logoutAvatarText: {
+    color: COLORS.orange,
+    fontSize: 16,
+    fontWeight: '800',
+  },
+
+  logoutUserContent: {
+    flex: 1,
+  },
+
+  logoutUserName: {
+    color: COLORS.dark,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+
+  logoutUserContact: {
+    color: COLORS.muted,
+    fontSize: 12,
+    marginTop: 3,
+  },
+
+  logoutActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 10,
+    marginTop: 22,
+    paddingTop: 16,
+    borderTopWidth: 1,
+    borderTopColor: '#F0EFED',
+  },
+
+  cancelButton: {
+    paddingHorizontal: 17,
+    paddingVertical: 12,
+    borderRadius: 10,
+    backgroundColor: '#F5F5F4',
+  },
+
+  cancelButtonText: {
+    color: COLORS.text,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+
+  confirmLogoutButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 17,
+    paddingVertical: 12,
+    borderRadius: 10,
+    backgroundColor: COLORS.red,
+  },
+
+  confirmLogoutText: {
+    color: COLORS.white,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+
+  disabledButton: {
+    opacity: 0.6,
+  },
+})

@@ -48,6 +48,17 @@ const staffMenuItemSelect = {
   },
 } satisfies Prisma.MenuItemSelect;
 
+const kitchenMenuItemSelect = {
+  id: true,
+  name: true,
+  description: true,
+  price: true,
+  imageUrl: true,
+  isAvailable: true,
+  updatedAt: true,
+  category: { select: { id: true, name: true, isActive: true } },
+} satisfies Prisma.MenuItemSelect;
+
 @Injectable()
 export class CatalogService {
   constructor(private readonly prisma: PrismaService) {}
@@ -139,6 +150,26 @@ export class CatalogService {
       take: query.pageSize || 20,
       select: staffMenuItemSelect,
     });
+  }
+
+  async listKitchenMenu(query: CatalogQueryDto) {
+    const where: Prisma.MenuItemWhereInput = {
+      ...(query.categoryId ? { categoryId: query.categoryId } : {}),
+      ...(query.search?.trim() ? { name: { contains: query.search.trim(), mode: 'insensitive' } } : {}),
+    };
+    const page = query.page || 1;
+    const pageSize = query.pageSize || 20;
+    const [data, total] = await this.prisma.$transaction([
+      this.prisma.menuItem.findMany({
+        where,
+        orderBy: [{ category: { displayOrder: 'asc' } }, { name: 'asc' }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        select: kitchenMenuItemSelect,
+      }),
+      this.prisma.menuItem.count({ where }),
+    ]);
+    return { data, pagination: { page, pageSize, total, pageCount: Math.ceil(total / pageSize) } };
   }
 
   async createMenuItem(dto: CreateMenuItemDto) {

@@ -440,9 +440,7 @@ export default function InventoryScreen() {
     const routes: Record<string, string> = {
       dashboard: 'KitchenDashboard',
       queue: 'KitchenQueue',
-      menu: 'ChefMenuManagement',
-      inventory: 'KitchenInventory',
-      analytics: 'ChefAIAnalytics',
+      menuInventory: 'KitchenMenuInventory',
     }
 
     const routeName = routes[key]

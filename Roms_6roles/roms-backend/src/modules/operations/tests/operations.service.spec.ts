@@ -11,7 +11,7 @@ function makeService() {
     table: { findMany: vi.fn(), findUnique: vi.fn(), findFirst: vi.fn(), update: vi.fn() },
     tableWaiterAssignment: { findFirst: vi.fn(), findMany: vi.fn() },
     diningSession: { findMany: vi.fn(), findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn() },
-    order: { findMany: vi.fn(), findFirst: vi.fn(), findUnique: vi.fn() },
+    order: { findMany: vi.fn(), findFirst: vi.fn(), findUnique: vi.fn(), count: vi.fn() },
     user: { findUnique: vi.fn() },
     shiftAssignment: { findUnique: vi.fn() },
     menuItem: { findMany: vi.fn() },
@@ -34,6 +34,40 @@ const waiter: AuthenticatedUser = {
 };
 
 describe('OperationsService resource scope', () => {
+  it('paginates order summaries and returns the database count', async () => {
+    const { operations, prisma } = makeService();
+    prisma.order.findMany.mockResolvedValue([{ id: 'order-1' }]);
+    prisma.order.count.mockResolvedValue(121);
+
+    const result = await operations.listOrders(
+      { ...waiter, role: RoleName.MANAGER },
+      { page: 3, pageSize: 20, status: 'SERVED' } as never,
+    );
+
+    expect(prisma.order.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { status: 'SERVED' }, skip: 40, take: 20,
+    }));
+    expect(prisma.order.findMany.mock.calls[0]![0].select.orderItems).toBeUndefined();
+    expect(result).toEqual({
+      data: [{ id: 'order-1' }],
+      pagination: { page: 3, pageSize: 20, total: 121, pageCount: 7 },
+    });
+  });
+
+  it('retains customer and active waiter scoping when listing orders', async () => {
+    const { operations, prisma } = makeService();
+    prisma.order.findMany.mockResolvedValue([]);
+    prisma.order.count.mockResolvedValue(0);
+
+    await operations.listOrders({ ...waiter, role: RoleName.CUSTOMER }, { page: 1, pageSize: 10 } as never);
+    expect(prisma.order.findMany.mock.calls[0]![0].where).toEqual({ customerId: waiter.userId });
+
+    await operations.listOrders(waiter, { page: 1, pageSize: 10 } as never);
+    expect(prisma.order.findMany.mock.calls[1]![0].where).toEqual({
+      session: { table: { waiterAssignments: { some: { waiterId: waiter.userId, endedAt: null } } } },
+    });
+  });
+
   it.each([RoleName.MANAGER, RoleName.WAITER])('completes the observed cleaning cycle as %s', async role => {
     const { operations, prisma } = makeService();
     const updatedAt = new Date();

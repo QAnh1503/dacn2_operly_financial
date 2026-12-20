@@ -3,7 +3,7 @@
 
 import { useMemo, useState } from 'react'
 import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native'
-import { useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { ChevronRight, X } from 'lucide-react-native'
 import type { Locale } from '../../../i18n/translations'
 import { orderService } from '@/services/modules/orderService'
@@ -53,12 +53,24 @@ export function OrderManagementScreen({ locale }: { locale: Locale }) {
   const [filter, setFilter] = useState<(typeof statuses)[number]>('ALL')
   const [selectedId, setSelectedId] = useState<string | null>(null)
 
-  const ordersQuery = useQuery({
-    queryKey: ['manager', 'orders'],
-    queryFn: () => orderService.getAll({ pageSize: 50 }),
+  const ordersQuery = useInfiniteQuery({
+    queryKey: ['manager', 'orders', filter],
+    queryFn: ({ pageParam }) => orderService.getPage({
+      page: pageParam,
+      pageSize: 30,
+      status: filter === 'ALL' ? undefined : filter,
+    }),
+    initialPageParam: 1,
+    getNextPageParam: (lastPage) => lastPage.pagination.page < lastPage.pagination.pageCount
+      ? lastPage.pagination.page + 1
+      : undefined,
+    retry: false,
+    staleTime: 15_000,
+    refetchOnWindowFocus: false,
   })
 
-  const orders = useMemo(() => (Array.isArray(ordersQuery.data) ? ordersQuery.data : []), [ordersQuery.data])
+  const orders = useMemo(() => ordersQuery.data?.pages.flatMap(page => page.data) ?? [], [ordersQuery.data])
+  const totalMatchingOrders = ordersQuery.data?.pages[0]?.pagination.total ?? 0
 
   const detailQuery = useQuery({
     queryKey: ['manager', 'order-detail', selectedId],
@@ -70,8 +82,8 @@ export function OrderManagementScreen({ locale }: { locale: Locale }) {
   const selected = detailQuery.data ?? selectedSummary
 
   const shown = useMemo(
-    () => orders.filter((order: any) => filter === 'ALL' || order.status === filter),
-    [orders, filter],
+      () => orders,
+    [orders],
   )
 
   const label = (value: string) => (locale === 'VI' ? (viStatus[value] ?? value) : value.replaceAll('_', ' '))
@@ -88,19 +100,19 @@ export function OrderManagementScreen({ locale }: { locale: Locale }) {
     >
       <View style={styles.statGrid}>
         <Stat
-          label={copy(locale, 'Active orders', 'Đơn đang mở')}
-          value={`${orders.filter((order: any) => !['COMPLETED', 'CANCELLED'].includes(order.status)).length}`}
-          detail={copy(locale, 'Across active dining sessions', 'Trong các phiên ăn đang mở')}
+          label={copy(locale, 'Matching orders', 'Đơn phù hợp')}
+          value={`${totalMatchingOrders}`}
+          detail={copy(locale, 'Count returned by the database', 'Tổng số từ database')}
         />
         <Stat
           label={copy(locale, 'In progress', 'Đang thực hiện')}
-          value={`${orders.filter((order: any) => order.status === 'IN_PROGRESS').length}`}
-          detail={copy(locale, 'Kitchen and service', 'Bếp và phục vụ')}
+          value={`${orders.length}`}
+          detail={copy(locale, 'Rows loaded so far', 'Số dòng đã tải')}
         />
         <Stat
           label={copy(locale, 'Recent sales', 'Doanh thu gần đây')}
           value={currency(orders.reduce((sum: number, order: any) => sum + Number(order.totalAmount || 0), 0))}
-          detail={copy(locale, 'Loaded order total', 'Tổng giá trị đơn đã tải')}
+          detail={copy(locale, 'Value on loaded rows', 'Giá trị các dòng đã tải')}
         />
       </View>
 
@@ -118,7 +130,7 @@ export function OrderManagementScreen({ locale }: { locale: Locale }) {
               key={status}
               accessibilityRole="button"
               accessibilityState={{ selected: filter === status }}
-              onPress={() => setFilter(status)}
+              onPress={() => { setSelectedId(null); setFilter(status) }}
               style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
                 orderStyles.filter,
                 {
@@ -138,6 +150,16 @@ export function OrderManagementScreen({ locale }: { locale: Locale }) {
         {ordersQuery.isLoading ? (
           <View style={{ padding: 24, alignItems: 'center' }}>
             <ActivityIndicator color="#FF6B00" />
+            <Text style={orderStyles.meta}>{copy(locale, 'Loading orders…', 'Đang tải đơn hàng…')}</Text>
+          </View>
+        ) : null}
+
+        {ordersQuery.isError ? (
+          <View style={orderStyles.errorBox}>
+            <Text style={orderStyles.error}>{copy(locale, 'Orders could not be loaded. Check the API connection.', 'Không tải được đơn hàng. Hãy kiểm tra kết nối API.')}</Text>
+            <Pressable accessibilityRole="button" onPress={() => void ordersQuery.refetch()} style={orderStyles.retry}>
+              <Text style={orderStyles.retryText}>{copy(locale, 'Retry', 'Thử lại')}</Text>
+            </Pressable>
           </View>
         ) : null}
 
@@ -176,10 +198,26 @@ export function OrderManagementScreen({ locale }: { locale: Locale }) {
           )
         })}
 
-        {!ordersQuery.isLoading && !shown.length ? (
+        {!ordersQuery.isLoading && !ordersQuery.isError && !shown.length ? (
           <Text style={orderStyles.empty}>
             {copy(locale, 'No orders match this status.', 'Không có đơn hàng phù hợp trạng thái này.')}
           </Text>
+        ) : null}
+
+        {ordersQuery.hasNextPage ? (
+          <Pressable
+            accessibilityRole="button"
+            disabled={ordersQuery.isFetchingNextPage}
+            onPress={() => void ordersQuery.fetchNextPage()}
+            style={orderStyles.loadMore}
+          >
+            {ordersQuery.isFetchingNextPage ? <ActivityIndicator color="#E96500" /> : null}
+            <Text style={orderStyles.retryText}>
+              {ordersQuery.isFetchingNextPage
+                ? copy(locale, 'Loading…', 'Đang tải…')
+                : copy(locale, `Load more (${orders.length} of ${totalMatchingOrders})`, `Tải thêm (${orders.length}/${totalMatchingOrders})`)}
+            </Text>
+          </Pressable>
         ) : null}
       </Panel>
 
@@ -217,6 +255,13 @@ export function OrderManagementScreen({ locale }: { locale: Locale }) {
               <Text style={orderStyles.sectionTitle}>{copy(locale, 'Order items', 'Món đã gọi')}</Text>
               {detailQuery.isLoading ? (
                 <ActivityIndicator color="#FF6B00" style={{ marginVertical: 12 }} />
+              ) : detailQuery.isError ? (
+                <View style={orderStyles.errorBox}>
+                  <Text style={orderStyles.error}>{copy(locale, 'Order details could not be loaded.', 'Không tải được chi tiết đơn hàng.')}</Text>
+                  <Pressable onPress={() => void detailQuery.refetch()} style={orderStyles.retry}>
+                    <Text style={orderStyles.retryText}>{copy(locale, 'Retry', 'Thử lại')}</Text>
+                  </Pressable>
+                </View>
               ) : (
                 (selected.orderItems ?? selected.items ?? []).map((item: any, index: number) => (
                   <View key={item.id ?? `${selected.id}-${index}`} style={orderStyles.item}>
@@ -262,6 +307,10 @@ const orderStyles = StyleSheet.create({
   meta: { fontSize: 9, color: '#9298A3', marginTop: 4 },
   amount: { fontSize: 11, fontWeight: '800', color: '#0F0F12' },
   empty: { padding: 20, textAlign: 'center', color: '#858B96', fontSize: 11 },
+  errorBox: { padding: 14, borderRadius: 10, backgroundColor: '#FFF7ED', borderWidth: 1, borderColor: '#FDBA74', gap: 9 },
+  retry: { alignSelf: 'flex-start', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, backgroundColor: '#FFF0E8' },
+  retryText: { color: '#E96500', fontSize: 11, fontWeight: '800' },
+  loadMore: { minHeight: 40, marginTop: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 9, backgroundColor: '#FFF0E8' },
   overlay: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 14, backgroundColor: 'rgba(15,15,18,.4)' },
   backdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
   modal: { width: '100%', maxWidth: 590, maxHeight: '92%', padding: 19, borderRadius: 16, backgroundColor: '#FFFFFF' },

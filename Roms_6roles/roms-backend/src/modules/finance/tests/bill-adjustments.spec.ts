@@ -12,7 +12,7 @@ const actor = { userId: 'cashier', role: RoleName.CASHIER, fullName: 'User', pho
 const manager = { ...actor, userId: 'manager', role: RoleName.MANAGER };
 const approved = { decision: 'APPROVED', reason: 'verified' } as const;
 const terms = { percentage: 10, reason: 'service' };
-const promo = { id: 'promotion', startDate: new Date(0), endDate: new Date('2099-01-01'),
+const promo = { id: 'promotion', code: 'PROMO', startDate: new Date(0), endDate: new Date('2099-01-01'),
   isActive: true, discountPercent: 25, discountAmount: null, maxDiscount: d(2), minOrderAmount: d(3) };
 
 function setup() {
@@ -23,9 +23,12 @@ function setup() {
   const tx = {
     $queryRaw: vi.fn().mockResolvedValue([{ id: 'actor' }]),
     bill: { findUnique: vi.fn(async ({ where }) => ({ ...row, id: where.id })),
+      findFirst: vi.fn().mockResolvedValue(null), findMany: vi.fn().mockResolvedValue([]),
       update: vi.fn(async ({ data }) => Object.assign(row, data)),
       count: vi.fn().mockResolvedValue(1), create: vi.fn(async ({ data }) => ({ id: String(++seq), ...data })) },
-    promotion: { findUnique: vi.fn().mockResolvedValue(promo) },
+    promotion: { findUnique: vi.fn().mockResolvedValue(promo), findMany: vi.fn().mockResolvedValue([promo]) },
+    diningSession: { findUnique: vi.fn().mockResolvedValue({ id: 'session', status: 'PAYING' }) },
+    orderItem: { findMany: vi.fn().mockResolvedValue([{ quantity: 1, unitPrice: d(10) }]) },
     auditLog: {
       findMany: vi.fn(async ({ where }) => events.filter(e => (!where.entityId || where.entityId === e.entityId) &&
         where.action.in.includes(e.action))),
@@ -96,6 +99,17 @@ describe('Cashier adjustments and Manager oversight', () => {
       { newValues: { originalBillId: row.id } }, { newValues: { originalBillId: row.id } }]);
     expect(events.at(-1)?.newValues).toMatchObject({ children: result.children.map(c => ({ id: c.id })) });
     await expect(service.split('bill', { parts }, actor)).rejects.toThrow(ConflictException);
+  });
+
+  it('suggests only active promotions eligible for the served subtotal to Cashiers', async () => {
+    const { service, tx } = setup();
+    tx.promotion.findMany.mockResolvedValue([promo, { ...promo, id: 'expired', endDate: new Date(0) }]);
+    const result = await service.eligiblePromotions('session', actor);
+    expect(result).toMatchObject({
+      subtotal: '10.00',
+      promotions: [{ id: 'promotion', code: 'PROMO', discountAmount: '2.00', finalAmount: '8.00' }],
+    });
+    await expect(service.eligiblePromotions('session', manager)).rejects.toThrow(ForbiddenException);
   });
 
   it.each([{ isActive: false }, { minOrderAmount: d(12) }, { discountAmount: d(1) }, { endDate: new Date(0) }])(

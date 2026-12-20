@@ -26,6 +26,7 @@ import { queryKeys } from '@/constants/queryKeys'
 import { getSocket } from '@/lib/socket'
 import { ROUTES } from '@/constants/routes'
 import { useClientLocale } from '@/contexts/ClientLocaleContext'
+import { formatCustomerUSD } from '@/utils/formatCustomerUSD'
 
 const statusLabels: Record<string, string> = {
   CREATED: 'Order received',
@@ -106,7 +107,7 @@ export default function OrderStatusScreen() {
 
   const formatMoney = (value: unknown) => {
     const amount = Number(value ?? 0)
-    return `$${Number.isFinite(amount) ? amount.toFixed(2) : '0.00'}`
+    return formatCustomerUSD(Number.isFinite(amount) ? amount : 0)
   }
 
   const getStatusLabel = (status?: string) => {
