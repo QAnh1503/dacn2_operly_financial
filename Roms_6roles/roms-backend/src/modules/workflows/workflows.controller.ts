@@ -62,6 +62,11 @@ export class KitchenController {
 export class ReservationsController {
   constructor(private readonly workflows: WorkflowsService) {}
 
+  @Get('operating-hours')
+  operatingHours() {
+    return this.workflows.getReservationOperatingHours();
+  }
+
   @Get('availability')
   availability(@Query() query: ReservationAvailabilityQueryDto) {
     return this.workflows.getReservationAvailability(query);

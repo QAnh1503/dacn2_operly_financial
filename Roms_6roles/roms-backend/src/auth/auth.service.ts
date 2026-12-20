@@ -154,6 +154,30 @@ export class AuthService {
     return { success: true };
   }
 
+  private async readCustomerLoyalty(userId: string): Promise<{
+    loyaltyTier: string | null;
+    loyaltyPoints: number | null;
+  }> {
+    const prismaWithRaw = this.prisma as unknown as {
+      $queryRaw?: <T>(strings: TemplateStringsArray, ...values: unknown[]) => Promise<T>;
+    };
+    if (typeof prismaWithRaw.$queryRaw !== 'function') {
+      return { loyaltyTier: null, loyaltyPoints: null };
+    }
+    try {
+      const rows = await prismaWithRaw.$queryRaw<
+        Array<{ loyalty_tier: string | null; loyalty_points: number | null }>
+      >`SELECT loyalty_tier::text AS loyalty_tier, loyalty_points FROM users WHERE id = ${userId}::uuid LIMIT 1`;
+      const row = rows[0];
+      return {
+        loyaltyTier: row?.loyalty_tier ?? null,
+        loyaltyPoints: typeof row?.loyalty_points === 'number' ? row.loyalty_points : null,
+      };
+    } catch {
+      return { loyaltyTier: null, loyaltyPoints: null };
+    }
+  }
+
   async getProfile(userId: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
@@ -172,12 +196,20 @@ export class AuthService {
       throw new UnauthorizedException('Account not found or inactive');
     }
 
+    const loyalty = await this.readCustomerLoyalty(userId);
+
     return {
       id: user.id,
       email: user.email,
       phone: user.phone,
       fullName: user.fullName,
       avatarUrl: user.avatarUrl,
+      isActive: user.isActive,
+      createdAt: user.createdAt,
+      updatedAt: user.updatedAt,
+      loyaltyTier: loyalty.loyaltyTier,
+      loyaltyPoints: loyalty.loyaltyPoints,
+      isVip: null as boolean | null,
       role: user.role.name,
       permissions: user.role.rolePermissions.map((rp) => rp.permission.code)
         .filter(code => permissionAllowedForRole(code, user.role.name)),
@@ -213,7 +245,13 @@ export class AuthService {
           role: { select: { name: true } },
         },
       });
-      return { ...user, role: user.role.name };
+      const loyalty = await this.readCustomerLoyalty(userId);
+      return {
+        ...user,
+        ...loyalty,
+        isVip: null as boolean | null,
+        role: user.role.name,
+      };
     } catch (error) {
       const code = (error as { code?: string })?.code;
       if (code === 'P2002') throw new ConflictException('Email or phone is already in use');

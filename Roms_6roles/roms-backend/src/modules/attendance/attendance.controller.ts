@@ -61,6 +61,12 @@ export class AttendanceController {
     return this.attendance.checkOutAttendance(id, user);
   }
 
+  @Get('attendance/me')
+  @RequirePermissions('ATTENDANCE_SELF')
+  myAttendance(@CurrentUser() user: AuthenticatedUser) {
+    return this.attendance.listMyAttendance(user);
+  }
+
   @Patch('attendance/:id/correction')
   @RequirePermissions('ATTENDANCE_CORRECT')
   correct(@Param('id', new ParseUUIDPipe()) id: string, @Body() dto: CorrectAttendanceDto, @CurrentUser() user: AuthenticatedUser) {

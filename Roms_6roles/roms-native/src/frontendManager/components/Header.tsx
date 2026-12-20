@@ -81,7 +81,13 @@ export function Header({
     <View style={[headerStyles.header, compactHeaderStyle]}>
       <View style={headerStyles.left}>
         {compact ? (
-          <Pressable accessibilityLabel="Open navigation" onPress={onMenu} style={headerStyles.menu}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Open navigation"
+            hitSlop={8}
+            onPress={onMenu}
+            style={headerStyles.menu}
+          >
             <Menu size={19} color={colors.text} />
           </Pressable>
         ) : null}
@@ -147,7 +153,16 @@ const headerStyles = StyleSheet.create({
     backgroundColor: '#fff',
   },
   left: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  menu: { padding: 5 },
+  menu: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 10,
+    position: 'relative',
+    zIndex: 3,
+    elevation: 3,
+  },
   eyebrow: { fontSize: 9, fontWeight: '700', letterSpacing: 1, color: '#969BA6', marginBottom: 4 },
   title: { fontSize: 19, fontWeight: '700', letterSpacing: -0.55, color: colors.text },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 13 },

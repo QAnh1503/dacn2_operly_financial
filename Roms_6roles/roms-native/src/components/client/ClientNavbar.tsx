@@ -465,6 +465,7 @@ export default function ClientNavbar({
                 width: Math.min(MENU_WIDTH, width - 24),
               },
             ]}
+            pointerEvents="auto"
           >
             <View style={styles.accountInfo}>
               <Text
@@ -499,6 +500,9 @@ export default function ClientNavbar({
             <Pressable
               style={styles.menuItem}
               onPress={openProfile}
+              accessibilityRole="button"
+              accessibilityLabel={t('Mở hồ sơ cá nhân', 'Open personal profile')}
+              hitSlop={6}
             >
               <UserRound
                 size={19}
@@ -923,6 +927,7 @@ const styles = StyleSheet.create({
 
   accountMenu: {
     position: 'absolute',
+    zIndex: 2,
     backgroundColor: COLORS.white,
     borderRadius: 16,
     padding: 8,

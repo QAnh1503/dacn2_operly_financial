@@ -41,7 +41,7 @@ import { useClientLocale } from '@/contexts/ClientLocaleContext'
 import { menuService } from '@/services/modules/menuService'
 import { queryKeys } from '@/constants/queryKeys'
 import { useCartStore } from '@/stores/cartStore'
-import { formatCustomerUSD } from '@/utils/formatCustomerUSD'
+import { formatCustomerUSD, parseValidPrice } from '@/utils/formatCustomerUSD'
 
 const COLORS = {
   background: '#FFFAF2',
@@ -576,57 +576,67 @@ export default function HomeScreen() {
               nestedScrollEnabled
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.dishList}
-              renderItem={({ item }: { item: any }) => (
-                <Pressable
-                  style={[
-                    styles.dishCard,
-                    isDesktop && styles.desktopDishCard,
-                  ]}
-                  onPress={() => navigateToDish(item.id)}
-                >
-                  <View style={styles.dishImageContainer}>
-                    {item.imageUrl ? (
-                      <Image
-                        source={{ uri: item.imageUrl }}
-                        style={styles.dishImage}
-                        resizeMode="cover"
-                      />
-                    ) : (
-                      <View style={styles.dishImagePlaceholder}>
-                        <UtensilsCrossed size={32} color={COLORS.muted} />
-                      </View>
-                    )}
+              renderItem={({ item }: { item: any }) => {
+                const price = parseValidPrice(item.price)
+                return (
+                  <Pressable
+                    style={[
+                      styles.dishCard,
+                      isDesktop && styles.desktopDishCard,
+                    ]}
+                    onPress={() => navigateToDish(item.id)}
+                  >
+                    <View style={styles.dishImageContainer}>
+                      {item.imageUrl ? (
+                        <Image
+                          source={{ uri: item.imageUrl }}
+                          style={styles.dishImage}
+                          resizeMode="cover"
+                        />
+                      ) : (
+                        <View style={styles.dishImagePlaceholder}>
+                          <UtensilsCrossed size={32} color={COLORS.muted} />
+                        </View>
+                      )}
 
-                    {item.isRecommendable && (
-                      <View style={styles.recommendedBadge}>
-                        <Text style={styles.recommendedText}>
-                          {t('Được đề xuất', 'Recommended')}
-                        </Text>
-                      </View>
-                    )}
-                  </View>
+                      {item.isRecommendable && (
+                        <View style={styles.recommendedBadge}>
+                          <Text style={styles.recommendedText}>
+                            {t('Được đề xuất', 'Recommended')}
+                          </Text>
+                        </View>
+                      )}
+                    </View>
 
-                  <View style={styles.dishInfo}>
-                    <Text style={styles.dishName} numberOfLines={2}>
-                      {item.name}
-                    </Text>
-
-                    <View style={styles.dishBottom}>
-                      <Text style={styles.dishPrice}>
-                        {formatCustomerUSD(Number(item.price))}
+                    <View style={styles.dishInfo}>
+                      <Text style={styles.dishName} numberOfLines={2}>
+                        {item.name}
                       </Text>
 
-                      <Pressable
-                        style={styles.addCartButton}
-                        onPress={() => handleAddToCart(item)}
-                        accessibilityLabel={`Add ${item.name} to cart`}
-                      >
-                        <ShoppingCart size={18} color={COLORS.white} />
-                      </Pressable>
+                      <View style={styles.dishBottom}>
+                        <Text style={styles.dishPrice}>
+                          {price === null
+                            ? t('Chưa có giá', 'Price unavailable')
+                            : formatCustomerUSD(price)}
+                        </Text>
+
+                        <Pressable
+                          disabled={price === null}
+                          style={[styles.addCartButton, price === null && { opacity: 0.45 }]}
+                          onPress={() => handleAddToCart({ ...item, price })}
+                          accessibilityRole="button"
+                          accessibilityState={{ disabled: price === null }}
+                          accessibilityLabel={price === null
+                            ? t(`Chưa thể thêm ${item.name}: chưa có giá`, `Cannot add ${item.name}: price unavailable`)
+                            : t(`Thêm ${item.name} vào giỏ`, `Add ${item.name} to cart`)}
+                        >
+                          <ShoppingCart size={18} color={COLORS.white} />
+                        </Pressable>
+                      </View>
                     </View>
-                  </View>
-                </Pressable>
-              )}
+                  </Pressable>
+                )
+              }}
             />
           )}
 

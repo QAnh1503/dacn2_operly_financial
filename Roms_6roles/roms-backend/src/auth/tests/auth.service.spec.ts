@@ -131,7 +131,55 @@ describe('customer registration', () => {
 });
 
 describe('authenticated profile updates', () => {
+  it('returns active status, timestamps, and DB loyalty fields in getProfile without fabricating VIP', async () => {
+    const now = new Date();
+    const prismaMock = {
+      user: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'customer-id',
+          email: 'customer@example.com',
+          phone: '0987654321',
+          fullName: 'Customer Name',
+          avatarUrl: null,
+          isActive: true,
+          createdAt: now,
+          updatedAt: now,
+          role: {
+            name: RoleName.CUSTOMER,
+            rolePermissions: [{ permission: { code: 'RESERVATION_VIEW' } }],
+          },
+        }),
+      },
+      $queryRaw: vi.fn().mockResolvedValue([{ loyalty_tier: 'SILVER', loyalty_points: 31 }]),
+    };
+    const service = new AuthService(prismaMock as unknown as PrismaService, {} as JwtService);
+
+    const profile = await service.getProfile('customer-id');
+
+    expect(profile).toEqual({
+      id: 'customer-id',
+      email: 'customer@example.com',
+      phone: '0987654321',
+      fullName: 'Customer Name',
+      avatarUrl: null,
+      isActive: true,
+      createdAt: now,
+      updatedAt: now,
+      loyaltyTier: 'SILVER',
+      loyaltyPoints: 31,
+      isVip: null,
+      role: RoleName.CUSTOMER,
+      permissions: ['RESERVATION_VIEW'],
+    });
+    expect(profile).not.toHaveProperty('passwordHash');
+  });
+
   it('updates only the current user fields and normalizes email without exposing credentials', async () => {
+    const prismaMock = {
+      user: { update: vi.fn() },
+      $queryRaw: vi.fn().mockResolvedValue([{ loyalty_tier: 'SILVER', loyalty_points: 0 }]),
+    };
+    const service = new AuthService(prismaMock as unknown as PrismaService, {} as JwtService);
     const updated = {
       id: 'customer-id', fullName: 'New Name', phone: '0123456789', email: 'person@example.com',
       avatarUrl: null, isActive: true, createdAt: new Date(), updatedAt: new Date(),
@@ -147,7 +195,13 @@ describe('authenticated profile updates', () => {
       where: { id: 'customer-id' },
       data: { fullName: 'New Name', phone: '0123456789', email: 'person@example.com' },
     }));
-    expect(result).toEqual({ ...updated, role: RoleName.CUSTOMER });
+    expect(result).toEqual({
+      ...updated,
+      loyaltyTier: 'SILVER',
+      loyaltyPoints: 0,
+      isVip: null,
+      role: RoleName.CUSTOMER,
+    });
     expect(result).not.toHaveProperty('passwordHash');
   });
 });

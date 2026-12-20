@@ -18,7 +18,6 @@ import {
   RefreshCw,
   UtensilsCrossed,
   AlertCircle,
-  ArrowLeft,
 } from 'lucide-react-native'
 
 import { orderService } from '@/services/modules/orderService'
@@ -26,7 +25,8 @@ import { queryKeys } from '@/constants/queryKeys'
 import { getSocket } from '@/lib/socket'
 import { ROUTES } from '@/constants/routes'
 import { useClientLocale } from '@/contexts/ClientLocaleContext'
-import { formatCustomerUSD } from '@/utils/formatCustomerUSD'
+import { formatCustomerUSD, parseValidPrice } from '@/utils/formatCustomerUSD'
+import DemoQrCard from '@/components/client/DemoQrCard'
 
 const statusLabels: Record<string, string> = {
   CREATED: 'Order received',
@@ -106,8 +106,8 @@ export default function OrderStatusScreen() {
   const currentRank = statusRank[orderStatus] ?? 0
 
   const formatMoney = (value: unknown) => {
-    const amount = Number(value ?? 0)
-    return formatCustomerUSD(Number.isFinite(amount) ? amount : 0)
+    const amount = parseValidPrice(value)
+    return amount === null ? '--' : formatCustomerUSD(amount)
   }
 
   const getStatusLabel = (status?: string) => {
@@ -311,6 +311,26 @@ export default function OrderStatusScreen() {
             <Text style={styles.totalAmount}>
               {formatMoney(order.totalAmount)}
             </Text>
+          </View>
+        )}
+
+        {/* Demo Receipt & QR */}
+        {order && (
+          <View style={styles.demoReceiptSection}>
+            <View style={styles.paymentStatusRow}>
+              <Text style={styles.paymentStatusLabel}>
+                {t('Trạng thái thanh toán:', 'Payment status:')}
+              </Text>
+              <Text style={styles.paymentStatusUnpaid}>
+                {t('Chưa xác nhận thanh toán (Thanh toán tại quầy)', 'Unpaid (Pay with cashier)')}
+              </Text>
+            </View>
+            <DemoQrCard
+              kind="ORDER"
+              referenceCode={order.orderCode || String(order.id).slice(0, 8).toUpperCase()}
+              totalFormatted={formatMoney(order.totalAmount)}
+              paymentStatus="UNPAID"
+            />
           </View>
         )}
 
@@ -558,6 +578,32 @@ const styles = StyleSheet.create({
   totalAmount: {
     color: '#292524',
     fontSize: 19,
+    fontWeight: '800',
+  },
+  demoReceiptSection: {
+    gap: 10,
+  },
+  paymentStatusRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+  },
+  paymentStatusLabel: {
+    color: '#78716C',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  paymentStatusUnpaid: {
+    flex: 1,
+    textAlign: 'right',
+    color: '#B91C1C',
+    fontSize: 12,
     fontWeight: '800',
   },
   cancelledBox: {

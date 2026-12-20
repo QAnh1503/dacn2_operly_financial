@@ -26,7 +26,7 @@ import {
 import { useCartStore } from '@/stores/cartStore'
 import { menuService } from '@/services/modules/menuService'
 import { queryKeys } from '@/constants/queryKeys'
-import { formatCustomerUSD } from '@/utils/formatCustomerUSD'
+import { formatCustomerUSD, parseValidPrice } from '@/utils/formatCustomerUSD'
 
 const COLORS = {
   background: '#FFFAF2',
@@ -77,24 +77,26 @@ export default function DishDetailScreen() {
 
   const relatedDishes = useMemo(() => {
     if (!dish) return []
+    const currentCategoryId = dish.categoryId ?? dish.category?.id
 
     return menuItems
       .filter(
         (item) =>
-          item.categoryId === dish.categoryId &&
+          (item.categoryId ?? item.category?.id) === currentCategoryId &&
           item.id !== dish.id,
       )
       .slice(0, 4)
   }, [menuItems, dish])
 
+  const dishPrice = parseValidPrice(dish?.price)
   const canOrder = Boolean(
-    dish?.isAvailable && !dish?.isLowStock,
+    dish?.isAvailable && !dish?.isLowStock && dishPrice !== null,
   )
 
   const handleAddToCart = () => {
-    if (!dish || !canOrder) return
+    if (!dish || !canOrder || dishPrice === null) return
 
-    addItem(dish, quantity)
+    addItem({ ...dish, price: dishPrice }, quantity)
 
     Alert.alert(
       'Added to cart',
@@ -258,7 +260,9 @@ export default function DishDetailScreen() {
             </Text>
 
             <Text style={styles.price}>
-              {formatCustomerUSD(Number(dish.price))}
+              {dishPrice === null
+                ? 'Price unavailable'
+                : formatCustomerUSD(dishPrice)}
             </Text>
 
             <Text style={styles.description}>
@@ -360,11 +364,11 @@ export default function DishDetailScreen() {
                 />
 
                 <Text style={styles.addToCartText}>
-                  {canOrder
-                    ? `Add to Cart ($${(
-                        Number(dish.price) * quantity
-                      ).toFixed(2)})`
-                    : 'Currently Unavailable'}
+                  {dishPrice === null
+                    ? 'Price unavailable'
+                    : canOrder
+                      ? `Add to Cart (${formatCustomerUSD(dishPrice * quantity)})`
+                      : 'Currently Unavailable'}
                 </Text>
               </Pressable>
             </View>
@@ -408,7 +412,12 @@ export default function DishDetailScreen() {
                   </Text>
 
                   <Text style={styles.relatedPrice}>
-                    {formatCustomerUSD(Number(item.price))}
+                    {(() => {
+                      const itemPrice = parseValidPrice(item.price)
+                      return itemPrice === null
+                        ? 'Price unavailable'
+                        : formatCustomerUSD(itemPrice)
+                    })()}
                   </Text>
                 </Pressable>
               ))}

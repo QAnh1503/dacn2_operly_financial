@@ -6,10 +6,14 @@ export interface User {
   name?: string
   email: string | null
   phone: string | null
+  avatarUrl?: string | null
   role: UserRole
-  isActive: boolean
-  createdAt: string
-  updatedAt: string
+  isActive?: boolean
+  loyaltyTier?: string | null
+  loyaltyPoints?: number | null
+  isVip?: boolean | null
+  createdAt?: string
+  updatedAt?: string
 }
 
 export interface AuthTokens {

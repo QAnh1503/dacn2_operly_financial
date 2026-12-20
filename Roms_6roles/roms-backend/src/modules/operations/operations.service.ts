@@ -96,6 +96,34 @@ const orderListSelect = {
   },
 } satisfies Prisma.OrderSelect;
 
+const waiterOrderSelect = {
+  id: true,
+  orderCode: true,
+  sessionId: true,
+  status: true,
+  totalAmount: true,
+  createdAt: true,
+  session: {
+    select: {
+      id: true,
+      sessionCode: true,
+      customerCount: true,
+      status: true,
+      table: { select: { id: true, tableNumber: true, floor: true, capacity: true, status: true } },
+    },
+  },
+  orderItems: {
+    select: {
+      id: true,
+      quantity: true,
+      notes: true,
+      itemStatus: true,
+      menuItem: { select: { name: true } },
+    },
+    orderBy: { createdAt: 'asc' },
+  },
+} satisfies Prisma.OrderSelect;
+
 @Injectable()
 export class OperationsService {
   constructor(private readonly prisma: PrismaService) {}
@@ -512,6 +540,33 @@ export class OperationsService {
         skip: (page - 1) * pageSize,
         take: pageSize,
         select: orderListSelect,
+      }),
+      this.prisma.order.count({ where }),
+    ]);
+    return { data, pagination: { page, pageSize, total, pageCount: Math.ceil(total / pageSize) } };
+  }
+
+  async listWaiterOrders(user: AuthenticatedUser, query: OrderListQueryDto) {
+    if (user.role !== RoleName.WAITER) throw new ForbiddenException('Waiter access is required');
+    const where: Prisma.OrderWhereInput = {
+      ...(query.status
+        ? { status: query.status }
+        : { status: { notIn: [OrderStatus.CANCELLED, OrderStatus.COMPLETED] } }),
+      ...(query.sessionId ? { sessionId: query.sessionId } : {}),
+      session: {
+        status: { in: [SessionStatus.OPEN, SessionStatus.PAYING] },
+        table: { waiterAssignments: { some: { waiterId: user.userId, endedAt: null } } },
+      },
+    };
+    const page = query.page || 1;
+    const pageSize = query.pageSize || 50;
+    const [data, total] = await this.prisma.$transaction([
+      this.prisma.order.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        select: waiterOrderSelect,
       }),
       this.prisma.order.count({ where }),
     ]);

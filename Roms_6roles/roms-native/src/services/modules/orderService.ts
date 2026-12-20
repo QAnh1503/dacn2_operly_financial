@@ -7,6 +7,7 @@ import type {
   ProcessPaymentPayload,
   KitchenOrderItem,
   OrderItemStatus,
+  WaiterBoardOrder,
 } from '@/types/order.types'
 
 type OrderDetail = Pick<Order, 'id' | 'orderCode' | 'status'> & {
@@ -69,6 +70,12 @@ async function getOrderPage(params?: { status?: string; sessionId?: string; page
 
 export const orderService = {
   getPage: getOrderPage,
+
+  getWaiterOrders: (params?: { page?: number; pageSize?: number }) =>
+    apiClient.get<{
+      data: WaiterBoardOrder[]
+      pagination: { page: number; pageSize: number; total: number; pageCount: number }
+    }>('/operations/waiter-orders', { params }).then((response) => response.data),
 
   getAll: async (params?: { status?: string; page?: number; pageSize?: number }): Promise<Order[]> => {
     if (params?.page) return (await getOrderPage({ ...params, pageSize: params.pageSize ?? 50 })).data

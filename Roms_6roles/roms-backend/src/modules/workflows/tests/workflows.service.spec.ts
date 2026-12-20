@@ -13,13 +13,15 @@ import {
 } from '../../../generated/prisma/client.js';
 import type { AuthenticatedUser } from '../../../auth/decorators/current-user.decorator.js';
 import type { PrismaService } from '../../../prisma/prisma.service.js';
+import type { MailService } from '../../mail/mail.service.js';
 import { WorkflowsService, requiredDeposit, reservationInstant } from '../workflows.service.js';
 
-function makeService() {
+function makeService(mailService?: MailService) {
   const prisma = {
     order: { findMany: vi.fn(), findUnique: vi.fn(), updateMany: vi.fn() },
     orderItem: { findUnique: vi.fn(), updateMany: vi.fn(), findUniqueOrThrow: vi.fn() },
     reservation: { findMany: vi.fn(), create: vi.fn(), findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), updateMany: vi.fn() },
+    menuItem: { findMany: vi.fn() },
     table: { findMany: vi.fn() },
     user: { findUnique: vi.fn() },
     auditLog: { create: vi.fn(), findFirst: vi.fn() },
@@ -28,7 +30,7 @@ function makeService() {
       typeof callback === 'function' ? callback(prisma) : Promise.all(callback as Promise<unknown>[]),
     ),
   };
-  return { service: new WorkflowsService(prisma as unknown as PrismaService), prisma };
+  return { service: new WorkflowsService(prisma as unknown as PrismaService, mailService), prisma };
 }
 
 const chef: AuthenticatedUser = {
@@ -121,7 +123,9 @@ describe('WorkflowsService', () => {
   it('derives reservation ownership from the authenticated user profile', async () => {
     const { service, prisma } = makeService();
     const createdAt = new Date();
-    const reservationTime = new Date(createdAt.getTime() + 60_000);
+    const futureVn = new Date(Date.now() + 2 * 86_400_000);
+    const datePart = futureVn.toISOString().slice(0, 10);
+    const reservationTime = reservationInstant(`${datePart}T12:00:00+07:00`);
     prisma.user.findUnique.mockResolvedValue({ isActive: true, fullName: 'Customer', phone: '555' });
     prisma.reservation.create.mockResolvedValue({
       id: 'reservation-id',
@@ -214,10 +218,16 @@ describe('WorkflowsService', () => {
     expect(prisma.auditLog.create).not.toHaveBeenCalled();
   });
 
-  it.each([[0,0], [1249999,0], [1250000,0], [1250001,375000.3], [4000000,1200000]])(
-    'calculates the deposit on a VND %i food pre-order', (value, amount) => {
-      expect(requiredDeposit(new Prisma.Decimal(value)).toNumber()).toBe(amount);
-    });
+  it.each([
+    ['0', 0],
+    ['30', 0],
+    ['50', 0],
+    ['50.01', 15],
+    ['51', 15.3],
+    ['86', 25.8],
+  ])('calculates the USD deposit on a $%s food pre-order', (value, amount) => {
+    expect(requiredDeposit(new Prisma.Decimal(value)).toNumber()).toBe(amount);
+  });
 
   it('rejects past reservation times', async () => {
     const { service } = makeService();
@@ -227,6 +237,189 @@ describe('WorkflowsService', () => {
         { ...chef, role: RoleName.CUSTOMER },
       ),
     ).rejects.toBeInstanceOf(UnprocessableEntityException);
+  });
+
+  it('rejects reservation times outside 08:00-22:00 or non-15-minute intervals in Asia/Ho_Chi_Minh', async () => {
+    const { service, prisma } = makeService();
+    const futureDate = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+    const actor = { ...chef, userId: 'customer-id', role: RoleName.CUSTOMER };
+
+    await expect(
+      service.createReservation({ partySize: 2, reservationTime: `${futureDate}T07:00:00+07:00` }, actor),
+    ).rejects.toBeInstanceOf(UnprocessableEntityException);
+
+    await expect(
+      service.createReservation({ partySize: 2, reservationTime: `${futureDate}T22:15:00+07:00` }, actor),
+    ).rejects.toBeInstanceOf(UnprocessableEntityException);
+
+    await expect(
+      service.createReservation({ partySize: 2, reservationTime: `${futureDate}T12:07:00+07:00` }, actor),
+    ).rejects.toBeInstanceOf(UnprocessableEntityException);
+
+    expect(prisma.reservation.create).not.toHaveBeenCalled();
+
+    prisma.user.findUnique.mockResolvedValue({ isActive: true, fullName: 'Customer', phone: '555' });
+    prisma.reservation.create.mockResolvedValue({
+      id: 'res-ok',
+      guestName: 'Customer',
+      partySize: 2,
+      reservationTime: reservationInstant(`${futureDate}T08:00:00+07:00`),
+      specialRequest: null,
+      depositAmount: new Prisma.Decimal(0),
+      depositStatus: 'PENDING',
+      status: ReservationStatus.PENDING,
+      createdAt: new Date(),
+    });
+    await expect(
+      service.createReservation({ partySize: 2, reservationTime: `${futureDate}T08:00:00+07:00` }, actor),
+    ).resolves.toMatchObject({ id: 'res-ok' });
+
+    expect(service.getReservationOperatingHours()).toEqual({
+      openTime: '08:00',
+      closeTime: '22:00',
+      openMinutes: 480,
+      closeMinutes: 1320,
+      stepMinutes: 15,
+      timezone: 'Asia/Ho_Chi_Minh',
+    });
+  });
+
+  it('sends confirmation email using the logged-in customer email and preserves reservation if email fails', async () => {
+    const futureDate = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+    const reservationTime = reservationInstant(`${futureDate}T12:00:00+07:00`);
+    const actor = { ...chef, userId: 'customer-id', role: RoleName.CUSTOMER };
+
+    const mailSuccess = {
+      sendReservationConfirmation: vi.fn().mockResolvedValue({
+        status: 'SENT',
+        sent: true,
+        recipient: 'real.customer@example.com',
+        messageId: 'msg-123',
+      }),
+    };
+    const { service: okService, prisma: okPrisma } = makeService(mailSuccess as unknown as MailService);
+    okPrisma.user.findUnique.mockResolvedValue({
+      isActive: true,
+      fullName: 'Real Customer',
+      phone: '0942005248',
+      email: 'real.customer@example.com',
+    });
+    okPrisma.menuItem.findMany.mockResolvedValue([
+      { id: '11111111-1111-4111-8111-111111111111', name: 'Dragon Roll', price: new Prisma.Decimal(15) },
+    ]);
+    okPrisma.reservation.create.mockResolvedValue({
+      id: 'res-email-ok',
+      guestName: 'Real Customer',
+      partySize: 4,
+      reservationTime,
+      specialRequest: null,
+      depositAmount: new Prisma.Decimal(0),
+      depositStatus: 'PENDING',
+      status: ReservationStatus.PENDING,
+      createdAt: new Date(),
+    });
+
+    const okResult = await okService.createReservation(
+      {
+        partySize: 4,
+        reservationTime: `${futureDate}T12:00:00+07:00`,
+        preOrderItems: [{ menuItemId: '11111111-1111-4111-8111-111111111111', quantity: 2 }],
+      },
+      actor,
+    );
+    expect(mailSuccess.sendReservationConfirmation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipientEmail: 'real.customer@example.com',
+        customerName: 'Real Customer',
+        reservationId: 'res-email-ok',
+        preOrderTotal: '30.00',
+        depositAmount: '0.00',
+        depositStatus: 'PENDING',
+        items: [
+          expect.objectContaining({
+            menuItemName: 'Dragon Roll',
+            quantity: 2,
+            unitPrice: '15.00',
+          }),
+        ],
+      }),
+    );
+    expect(okResult).toMatchObject({
+      id: 'res-email-ok',
+      preOrderTotal: '30.00',
+      remainingAmount: '30.00',
+      emailNotification: { status: 'SENT', sent: true, recipient: 'real.customer@example.com' },
+    });
+
+    // > $50 pre-order ($86 -> $25.80 deposit, $60.20 remaining)
+    okPrisma.menuItem.findMany.mockResolvedValue([
+      { id: '11111111-1111-4111-8111-111111111111', name: 'Dragon Roll', price: new Prisma.Decimal(15) },
+      { id: '22222222-2222-4222-8222-222222222222', name: 'Spicy Tuna Roll', price: new Prisma.Decimal(11) },
+    ]);
+    okPrisma.reservation.create.mockResolvedValue({
+      id: 'res-deposit-86',
+      guestName: 'Real Customer',
+      partySize: 4,
+      reservationTime,
+      specialRequest: null,
+      depositAmount: new Prisma.Decimal('25.80'),
+      depositStatus: 'PENDING',
+      status: ReservationStatus.PENDING,
+      createdAt: new Date(),
+    });
+    const overThresholdResult = await okService.createReservation(
+      {
+        partySize: 4,
+        reservationTime: `${futureDate}T12:00:00+07:00`,
+        preOrderItems: [
+          { menuItemId: '11111111-1111-4111-8111-111111111111', quantity: 5 },
+          { menuItemId: '22222222-2222-4222-8222-222222222222', quantity: 1 },
+        ],
+      },
+      actor,
+    );
+    expect(overThresholdResult).toMatchObject({
+      id: 'res-deposit-86',
+      preOrderTotal: '86.00',
+      remainingAmount: '60.20',
+    });
+    expect(Number(overThresholdResult.depositAmount)).toBe(25.8);
+
+    const mailFailing = {
+      sendReservationConfirmation: vi.fn().mockRejectedValue(new Error('SMTP down')),
+    };
+    const { service: failService, prisma: failPrisma } = makeService(mailFailing as unknown as MailService);
+    failPrisma.user.findUnique.mockResolvedValue({
+      isActive: true,
+      fullName: 'Real Customer',
+      phone: '0942005248',
+      email: 'real.customer@example.com',
+    });
+    failPrisma.reservation.create.mockResolvedValue({
+      id: 'res-email-fail',
+      guestName: 'Real Customer',
+      partySize: 2,
+      reservationTime,
+      specialRequest: null,
+      depositAmount: new Prisma.Decimal(0),
+      depositStatus: 'PENDING',
+      status: ReservationStatus.PENDING,
+      createdAt: new Date(),
+    });
+
+    const failResult = await failService.createReservation(
+      { partySize: 2, reservationTime: `${futureDate}T12:00:00+07:00` },
+      actor,
+    );
+    expect(failResult).toMatchObject({
+      id: 'res-email-fail',
+      emailNotification: {
+        status: 'FAILED',
+        sent: false,
+        recipient: 'real.customer@example.com',
+        reason: 'SMTP down',
+      },
+    });
   });
 
   it('keeps reservation creation Customer-only', async () => {

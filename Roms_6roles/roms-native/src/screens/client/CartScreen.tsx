@@ -25,12 +25,15 @@ import { useCartStore } from '@/stores/cartStore'
 import { orderService } from '@/services/modules/orderService'
 import { useClientLocale } from '@/contexts/ClientLocaleContext'
 import { ROUTES } from '@/constants/routes'
-import { formatCustomerUSD } from '@/utils/formatCustomerUSD'
+import { formatCustomerUSD, parseValidPrice } from '@/utils/formatCustomerUSD'
 
 const DEFAULT_DISH_IMAGE =
   'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=400&q=80'
 
-const formatPrice = (value: number) => formatCustomerUSD(value)
+const formatPrice = (value: unknown) => {
+  const valid = parseValidPrice(value)
+  return valid === null ? '--' : formatCustomerUSD(valid)
+}
 
 export default function CartScreen() {
   const navigation = useNavigation<any>()
@@ -59,7 +62,7 @@ export default function CartScreen() {
     () =>
       items.reduce(
         (sum, item) =>
-          sum + Number(item.menuItem.price) * item.quantity,
+          sum + (parseValidPrice(item.menuItem.price) ?? 0) * item.quantity,
         0,
       ),
     [items],
@@ -246,8 +249,9 @@ export default function CartScreen() {
 
             {items.map((item) => {
               const menuItem = item.menuItem
+              const unitPrice = parseValidPrice(menuItem.price)
               const itemTotal =
-                Number(menuItem.price) * item.quantity
+                unitPrice === null ? null : unitPrice * item.quantity
 
               return (
                 <View key={menuItem.id} style={styles.cartItem}>
@@ -268,11 +272,14 @@ export default function CartScreen() {
                     </Text>
 
                     <Text style={styles.dishPrice}>
-                      {formatPrice(Number(menuItem.price))}
+                      {unitPrice === null
+                        ? t('Chưa có giá', 'Price unavailable')
+                        : formatPrice(unitPrice)}
                     </Text>
 
                     <Text style={styles.itemTotal}>
-                      {t('Thành tiền:', 'Subtotal:')} {formatPrice(itemTotal)}
+                      {t('Thành tiền:', 'Subtotal:')}{' '}
+                      {itemTotal === null ? '--' : formatPrice(itemTotal)}
                     </Text>
                   </View>
 

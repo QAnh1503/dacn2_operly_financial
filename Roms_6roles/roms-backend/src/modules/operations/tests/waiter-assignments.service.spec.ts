@@ -77,8 +77,9 @@ function fixture() {
     }),
   };
   let tail = Promise.resolve();
-  const transaction = vi.fn(async (work: (tx: unknown) => Promise<unknown>, options: { isolationLevel: string }) => {
-    expect(options.isolationLevel).toBe('Serializable');
+  const transaction = vi.fn(async (work: ((tx: unknown) => Promise<unknown>) | Promise<unknown>[], options?: { isolationLevel: string }) => {
+    if (Array.isArray(work)) return Promise.all(work);
+    expect(options?.isolationLevel).toBe('Serializable');
     let release: (() => void) | undefined;
     let snapshot: typeof state | undefined;
     const query = async (statement: Prisma.Sql) => {
@@ -137,6 +138,7 @@ function fixture() {
     },
     order: {
       findMany: vi.fn(async ({ where }) => scoped(where.session.table.waiterAssignments.some)),
+      count: vi.fn(async ({ where }) => scoped(where.session.table.waiterAssignments.some).length),
       findFirst: vi.fn(async ({ where }) => matches({ tableId, ...where.session.table.waiterAssignments.some })
         ? { id: 'order', waiterId: first.userId } : null),
     },
@@ -247,7 +249,7 @@ describe('Single primary assignment and handoff', () => {
     const { service, workflows } = fixture();
     const list = (actor: AuthenticatedUser) => Promise.all([
       service.listTables(actor), service.listSessions(actor), service.listOrders(actor, {}), workflows.listReservations(actor),
-    ]).then(sets => sets.map(rows => rows.length));
+    ]).then(sets => sets.map(rows => Array.isArray(rows) ? rows.length : rows.data.length));
     const old = await service.createAssignment(create(), manager);
     expect(await list(first)).toEqual([1, 1, 1, 1]);
     expect(await list(second)).toEqual([0, 0, 0, 0]);

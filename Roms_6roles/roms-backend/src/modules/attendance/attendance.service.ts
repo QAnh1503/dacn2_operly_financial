@@ -158,6 +158,11 @@ export class AttendanceService {
     return attendanceRecords.list(this.prisma, privileged ? userId : actor.userId, from ? this.dateTime(from) : undefined, to ? this.dateTime(to) : undefined);
   }
 
+  listMyAttendance(actor: AuthenticatedUser) {
+    this.assertStaff(actor);
+    return attendanceRecords.list(this.prisma, actor.userId);
+  }
+
   async correctAttendance(id: string, dto: CorrectAttendanceDto, actor: AuthenticatedUser) {
     if (actor.role !== RoleName.MANAGER) throw new ForbiddenException('Only Managers may correct attendance');
     const reason = dto.reason.trim();

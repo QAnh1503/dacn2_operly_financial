@@ -19,8 +19,13 @@ import { reservationService } from '@/services/modules/reservationService'
 import { useCartStore } from '@/stores/cartStore'
 import { useClientLocale } from '@/contexts/ClientLocaleContext'
 import { useAuth } from '@/hooks/useAuth'
-import { formatCustomerUSD } from '@/utils/formatCustomerUSD'
+import {
+  calculateReservationDepositUSD,
+  calculateReservationRemainingUSD,
+  formatCustomerUSD,
+} from '@/utils/formatCustomerUSD'
 import { ROUTES } from '@/constants/routes'
+import DemoQrCard from '@/components/client/DemoQrCard'
 
 interface BookingData {
   partySize?: number
@@ -62,15 +67,17 @@ export default function DepositScreen() {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
 
-  // Tính tiền cọc.
+  // Tính tiền cọc (USD: <= $50 không cọc, > $50 cọc 30%).
   const preOrderTotal = Number(bookingData.preOrderTotal || 0)
 
   const depositAmount = useMemo(
-    () =>
-      preOrderTotal > 1_250_000
-        ? Number((preOrderTotal * 0.3).toFixed(2))
-        : 0,
+    () => calculateReservationDepositUSD(preOrderTotal),
     [preOrderTotal],
+  )
+
+  const remainingAmount = useMemo(
+    () => calculateReservationRemainingUSD(preOrderTotal, depositAmount),
+    [preOrderTotal, depositAmount],
   )
 
   // Ghép ngày giờ đặt bàn.
@@ -146,14 +153,6 @@ export default function DepositScreen() {
 
   const handleConfirmReservation = async () => {
     if (isSubmitting) return
-
-    if (depositAmount > 0) {
-      setErrorMessage(t(
-        'Thanh toán tiền cọc chưa được cấu hình. Chưa có khoản thanh toán nào được ghi nhận.',
-        'Deposit payment is not configured. No payment has been recorded.',
-      ))
-      return
-    }
 
     const guestName = getGuestName()
     const guestPhone = getGuestPhone()
@@ -236,6 +235,7 @@ export default function DepositScreen() {
       // Điều hướng đến màn hình chi tiết đặt bàn.
       navigation.replace('ReservationDetail', {
         reservationId: response.id,
+        emailNotification: response.emailNotification,
       })
     } catch (error: any) {
       console.error('Lỗi tạo đặt bàn:', error)
@@ -303,12 +303,12 @@ export default function DepositScreen() {
         <Text style={styles.headerDescription}>
           {depositAmount > 0
             ? t(
-                'Hoàn tất thanh toán tiền cọc để giữ bàn tại ROMS Restaurant.',
-                'Complete your deposit to confirm your table reservation at ROMS Restaurant.',
+                'Đơn trên $50.00 yêu cầu đặt cọc 30%. Hiện chưa hỗ trợ thanh toán trực tuyến; bạn vẫn có thể gửi đơn đặt bàn ở trạng thái chưa thanh toán.',
+                'Pre-orders over $50.00 require a 30% deposit. Online payment is not yet supported; you can still submit your reservation with pending deposit.',
               )
             : t(
-                'Đơn đặt trước từ $50.00 trở xuống không cần đặt cọc (tỷ giá hiển thị cố định: 25.000 VND/USD).',
-                'Pre-orders of $50.00 or less need no deposit (fixed display rate: 25,000 VND/USD).',
+                'Đơn đặt trước từ $50.00 trở xuống không cần đặt cọc. Xác nhận để hoàn tất đặt chỗ.',
+                'Pre-orders of $50.00 or less require no deposit. Confirm to complete your reservation.',
               )}
         </Text>
       </View>
@@ -413,12 +413,18 @@ export default function DepositScreen() {
           </Text>
         </View>
 
+        <SummaryRow
+          label={t('Số tiền còn lại (sau cọc):', 'Remaining Balance (after deposit):')}
+          value={formatPrice(remainingAmount)}
+          bold
+        />
+
         {preOrderTotal <= 50 && (
           <Text style={styles.depositHint}>
             *{' '}
             {t(
-              'Đơn đặt trước từ $50.00 trở xuống không yêu cầu đặt cọc (tỷ giá hiển thị cố định: 25.000 VND/USD).',
-              'Pre-orders of $50.00 or less need no deposit (fixed display rate: 25,000 VND/USD).',
+              'Đơn đặt trước từ $50.00 trở xuống không yêu cầu đặt cọc.',
+              'Pre-orders of $50.00 or less require no deposit.',
             )}
           </Text>
         )}
@@ -430,8 +436,8 @@ export default function DepositScreen() {
           <>
             <Text style={styles.cardTitle}>
               {t(
-                'Chưa thể thanh toán tiền cọc',
-                'Deposit payment is unavailable',
+                'Chưa hỗ trợ thanh toán trực tuyến',
+                'Online payment is not yet supported',
               )}
             </Text>
 
@@ -440,12 +446,50 @@ export default function DepositScreen() {
               <AlertCircle size={20} color="#B45309" />
               <Text style={styles.providerWarningText}>
                 {t(
-                  'Chưa có cổng thanh toán hoặc QR giao dịch thật. Vui lòng thử lại sau khi nhà hàng cấu hình nhà cung cấp.',
-                  'No payment provider or transaction QR is configured. Try again after the restaurant configures a provider.',
+                  'Hệ thống chưa hỗ trợ thanh toán trực tuyến cho khoản cọc 30%. Bạn có thể gửi yêu cầu đặt bàn với trạng thái chưa thanh toán (số tiền cọc được lưu trên backend là ',
+                  'Online payment is not yet supported for the 30% deposit. You can submit your reservation as unpaid (deposit recorded on backend: ',
                 )}
+                {formatPrice(depositAmount)}
+                {t(').', ').')}
               </Text>
             </View>
-            <Pressable onPress={handleGoBack} style={styles.backButton}>
+            <View style={styles.demoQrWrapper}>
+              <DemoQrCard
+                kind="PREORDER_DRAFT"
+                referenceCode={`RES-${String(day).padStart(2, '0')}${String(month).padStart(2, '0')}-${timeStr.replace(':', '')}`}
+                totalFormatted={formatPrice(preOrderTotal)}
+                paymentStatus="UNPAID"
+                depositLabel={`${formatPrice(depositAmount)} (30%)`}
+                remainingLabel={formatPrice(remainingAmount)}
+              />
+            </View>
+            <Pressable
+              onPress={handleConfirmReservation}
+              disabled={isSubmitting}
+              style={({ pressed }) => [
+                styles.freeConfirmButton,
+                { marginTop: 14 },
+                pressed && styles.pressed,
+                isSubmitting && styles.disabledButton,
+              ]}
+            >
+              {isSubmitting ? (
+                <>
+                  <ActivityIndicator color="#FBBF24" size="small" />
+                  <Text style={styles.freeConfirmText}>
+                    {t('Đang gửi đặt bàn...', 'Submitting reservation...')}
+                  </Text>
+                </>
+              ) : (
+                <Text style={styles.freeConfirmText}>
+                  {t(
+                    'Xác nhận đặt bàn (Chưa thanh toán cọc)',
+                    'Submit Reservation (Deposit Pending)',
+                  )}
+                </Text>
+              )}
+            </Pressable>
+            <Pressable onPress={handleGoBack} style={[styles.backButton, { marginTop: 12, marginBottom: 0 }]}>
               <ArrowLeft size={17} color="#78716C" />
               <Text style={styles.backButtonText}>{t('Quay lại chỉnh sửa', 'Back to reservation')}</Text>
             </Pressable>
@@ -469,6 +513,15 @@ export default function DepositScreen() {
                 'Your reservation does not require a deposit. Click below to submit your reservation directly to the restaurant.',
               )}
             </Text>
+
+            <DemoQrCard
+              kind="PREORDER_DRAFT"
+              referenceCode={`RES-${String(day).padStart(2, '0')}${String(month).padStart(2, '0')}-${timeStr.replace(':', '')}`}
+              totalFormatted={formatPrice(preOrderTotal)}
+              paymentStatus="UNPAID"
+              depositLabel={t('Miễn phí ($0.00)', 'Free ($0.00)')}
+              remainingLabel={formatPrice(remainingAmount)}
+            />
 
             <Pressable
               onPress={handleConfirmReservation}
@@ -711,6 +764,9 @@ const styles = StyleSheet.create({
     color: '#92400E',
     fontSize: 12,
     lineHeight: 19,
+  },
+  demoQrWrapper: {
+    marginTop: 14,
   },
   disabledButton: {
     opacity: 0.6,

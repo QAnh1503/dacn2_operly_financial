@@ -19,6 +19,36 @@ export interface OrderItem {
   isPriority: boolean
 }
 
+export interface WaiterBoardOrderLine {
+  id: string
+  quantity: number
+  notes: string | null
+  itemStatus: OrderItemStatus
+  menuItem: Pick<MenuItem, 'name'>
+}
+
+export interface WaiterBoardOrder {
+  id: string
+  orderCode: string
+  status: OrderStatus
+  totalAmount: number | string
+  sessionId: string
+  session: {
+    id: string
+    sessionCode: string
+    customerCount: number
+    status: string
+    table: {
+      id: string
+      tableNumber: string
+      floor: number
+      capacity: number
+      status: string
+    }
+  }
+  orderItems: WaiterBoardOrderLine[]
+}
+
 export interface Order {
   id: string
   orderCode?: string

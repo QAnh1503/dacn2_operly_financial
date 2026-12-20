@@ -33,7 +33,11 @@ import { reservationService } from '@/services/modules/reservationService'
 import { useAuth } from '@/hooks/useAuth'
 import { useClientLocale } from '@/contexts/ClientLocaleContext'
 import { ROUTES } from '@/constants/routes'
-import { formatCustomerUSD } from '@/utils/formatCustomerUSD'
+import {
+  calculateReservationRemainingUSD,
+  formatCustomerUSD,
+  parseValidPrice,
+} from '@/utils/formatCustomerUSD'
 import type { Reservation } from '@/types/reservation.types'
 
 const COLORS = {
@@ -58,7 +62,10 @@ const COLORS = {
 
 const QUERY_KEY = ['my-reservations']
 
-const formatMoney = (value: number | string) => formatCustomerUSD(Number(value || 0))
+const formatMoney = (value: unknown) => {
+  const valid = parseValidPrice(value)
+  return valid === null ? '--' : formatCustomerUSD(valid)
+}
 
 type ReservationStatusStyle = {
   label: string
@@ -580,7 +587,22 @@ export default function MyReservationsScreen() {
                   {Number(res.depositAmount) > 0 ? (
                     <View style={styles.depositInfo}>
                       <Text style={styles.depositInfoText}>
-                        {t('Tiền cọc', 'Deposit')}: {formatMoney(res.depositAmount)} · {t('Trạng thái', 'Status')}: {res.depositStatus}
+                        {(() => {
+                          const total = parseValidPrice(res.preOrderTotal)
+                          const deposit = parseValidPrice(res.depositAmount) ?? 0
+                          const remaining =
+                            total !== null
+                              ? (parseValidPrice(res.remainingAmount) ??
+                                calculateReservationRemainingUSD(total, deposit))
+                              : null
+                          const parts = [
+                            ...(total !== null ? [`${t('Tổng', 'Total')}: ${formatMoney(total)}`] : []),
+                            `${t('Tiền cọc', 'Deposit')}: ${formatMoney(deposit)}`,
+                            ...(remaining !== null ? [`${t('Còn lại', 'Remaining')}: ${formatMoney(remaining)}`] : []),
+                            `${t('Trạng thái', 'Status')}: ${res.depositStatus}`,
+                          ]
+                          return parts.join(' · ')
+                        })()}
                       </Text>
                     </View>
                   ) : null}

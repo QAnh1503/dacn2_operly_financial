@@ -4,6 +4,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack'
 import HomeScreen from '@/screens/client/HomeScreen'
 import AboutUsScreen from '@/screens/client/AboutUsScreen'
 import CartScreen from '@/screens/client/CartScreen'
+import CustomerProfileScreen from '@/screens/client/CustomerProfileScreen'
 import DepositScreen from '@/screens/client/DepositScreen'
 import DishDetailScreen from '@/screens/client/DishDetailScreen'
 import MenuScreen from '@/screens/client/MenuScreen'
@@ -64,6 +65,11 @@ export default function ClientNavigator() {
         <Stack.Screen
           name="MyReservations"
           component={MyReservationsScreen}
+        />
+
+        <Stack.Screen
+          name="CustomerProfile"
+          component={CustomerProfileScreen}
         />
 
         <Stack.Screen
