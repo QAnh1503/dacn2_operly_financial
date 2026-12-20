@@ -3,12 +3,39 @@ import axios, {
   type AxiosError,
   type InternalAxiosRequestConfig,
 } from 'axios'
+import { Platform } from 'react-native'
+import Constants from 'expo-constants'
 import { useAuthStore } from '@/stores/authStore'
 
 // Web: import.meta.env.VITE_API_URL
 // Native: cấu hình trực tiếp, không cần file .env.
-const API_URL =
-  process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:3001/api/v1'
+function resolveApiUrl() {
+  const configured = (process.env.EXPO_PUBLIC_API_URL ?? '').trim()
+  const fallback = Platform.select({
+    web: 'http://localhost:3001/api/v1',
+    android: 'http://10.0.2.2:3001/api/v1',
+    default: 'http://localhost:3001/api/v1',
+  })!
+  if (!configured) return fallback
+  if (Platform.OS === 'web') return configured.replace(/\/+$/, '')
+
+  try {
+    const api = new URL(configured)
+    const isLoopback = api.hostname === 'localhost' || api.hostname === '127.0.0.1' || api.hostname === '::1'
+    const devHostUri = Constants.expoConfig?.hostUri
+    if (isLoopback && devHostUri) {
+      const devHost = new URL(`http://${devHostUri}`).hostname
+      api.hostname = devHost
+    }
+    return api.toString().replace(/\/+$/, '')
+  } catch {
+    return configured.replace(/\/+$/, '')
+  }
+}
+
+const API_URL = resolveApiUrl()
+
+export const API_BASE_URL = API_URL
 
 export const apiClient = axios.create({
   baseURL: API_URL,

@@ -31,9 +31,7 @@ interface Props {
 const KITCHEN_ROUTES: Record<string, string> = {
   dashboard: 'KitchenDashboard',
   queue: 'KitchenQueue',
-  menu: 'ChefMenuManagement',
-  inventory: 'KitchenInventory',
-  analytics: 'ChefAIAnalytics',
+  menuInventory: 'KitchenMenuInventory',
 }
 
 export default function KitchenLayout({

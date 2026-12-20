@@ -1,5 +1,5 @@
 import apiClient from '@/services/api.client'
-import type { AuthResponse, LoginPayload, RegisterPayload, User } from '@/types/user.types'
+import type { AuthResponse, LoginPayload, RegisterPayload, UpdateProfilePayload, User } from '@/types/user.types'
 
 export const authService = {
   login: (payload: LoginPayload) =>
@@ -14,6 +14,9 @@ export const authService = {
 
   getMe: () =>
     apiClient.get<User>('/auth/me').then((r) => r.data),
+
+  updateMe: (payload: UpdateProfilePayload) =>
+    apiClient.patch<User>('/auth/me', payload).then((r) => r.data),
 
   refreshToken: (refreshToken: string) =>
     apiClient

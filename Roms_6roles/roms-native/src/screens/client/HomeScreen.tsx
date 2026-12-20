@@ -41,6 +41,7 @@ import { useClientLocale } from '@/contexts/ClientLocaleContext'
 import { menuService } from '@/services/modules/menuService'
 import { queryKeys } from '@/constants/queryKeys'
 import { useCartStore } from '@/stores/cartStore'
+import { formatCustomerUSD } from '@/utils/formatCustomerUSD'
 
 const COLORS = {
   background: '#FFFAF2',
@@ -612,7 +613,7 @@ export default function HomeScreen() {
 
                     <View style={styles.dishBottom}>
                       <Text style={styles.dishPrice}>
-                        ${Number(item.price).toFixed(2)}
+                        {formatCustomerUSD(Number(item.price))}
                       </Text>
 
                       <Pressable

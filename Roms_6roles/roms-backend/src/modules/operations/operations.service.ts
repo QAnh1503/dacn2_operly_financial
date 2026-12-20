@@ -62,7 +62,7 @@ const orderSelect = {
   totalAmount: true,
   createdAt: true,
   updatedAt: true,
-  session: { select: { id: true, sessionCode: true, table: { select: { id: true, tableNumber: true } } } },
+  session: { select: { id: true, sessionCode: true, table: { select: { id: true, tableNumber: true, floor: true } } } },
   orderItems: {
     select: {
       id: true,
@@ -74,6 +74,25 @@ const orderSelect = {
       menuItem: { select: { name: true } },
     },
     orderBy: { createdAt: 'asc' },
+  },
+} satisfies Prisma.OrderSelect;
+
+const orderListSelect = {
+  id: true,
+  orderCode: true,
+  sessionId: true,
+  waiterId: true,
+  status: true,
+  totalAmount: true,
+  createdAt: true,
+  updatedAt: true,
+  session: {
+    select: {
+      id: true,
+      sessionCode: true,
+      customerCount: true,
+      table: { select: { id: true, tableNumber: true, floor: true } },
+    },
   },
 } satisfies Prisma.OrderSelect;
 
@@ -484,7 +503,19 @@ export class OperationsService {
           ? { session: { table: { waiterAssignments: { some: { waiterId: user.userId, endedAt: null } } } } }
           : {}),
     };
-    return this.prisma.order.findMany({ where, orderBy: { createdAt: 'desc' }, select: orderSelect });
+    const page = query.page || 1;
+    const pageSize = query.pageSize || 50;
+    const [data, total] = await this.prisma.$transaction([
+      this.prisma.order.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        select: orderListSelect,
+      }),
+      this.prisma.order.count({ where }),
+    ]);
+    return { data, pagination: { page, pageSize, total, pageCount: Math.ceil(total / pageSize) } };
   }
 
   async getOrder(id: string, user: AuthenticatedUser) {

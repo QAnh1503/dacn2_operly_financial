@@ -25,8 +25,8 @@ export const tableService = {
   update: (id: string, payload: { tableNumber?: string; floor?: number; capacity?: number; status?: Table['status'] }) =>
     apiClient.patch<Table>(`/operations/tables/${id}`, payload).then((r) => r.data),
 
-  updateStatus: (id: string, status: Table['status']) =>
-    apiClient.patch<Table>(`/operations/tables/${id}/status`, { status }).then((r) => r.data),
+  updateStatus: (id: string, status: Table['status'], expectedUpdatedAt?: string) =>
+    apiClient.patch<Table>(`/operations/tables/${id}/status`, { status, expectedUpdatedAt }).then((r) => r.data),
 
   rotateQr: (id: string) =>
     apiClient.post(`/admin/tables/${id}/qr/rotate`, {}).then((r) => r.data),

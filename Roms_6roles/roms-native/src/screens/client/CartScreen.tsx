@@ -25,11 +25,12 @@ import { useCartStore } from '@/stores/cartStore'
 import { orderService } from '@/services/modules/orderService'
 import { useClientLocale } from '@/contexts/ClientLocaleContext'
 import { ROUTES } from '@/constants/routes'
+import { formatCustomerUSD } from '@/utils/formatCustomerUSD'
 
 const DEFAULT_DISH_IMAGE =
   'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=400&q=80'
 
-const formatPrice = (value: number) => `$${value.toFixed(2)}`
+const formatPrice = (value: number) => formatCustomerUSD(value)
 
 export default function CartScreen() {
   const navigation = useNavigation<any>()

@@ -75,6 +75,14 @@ export class ReservationsController {
     return this.workflows.listReservations(user);
   }
 
+  @Get(':id')
+  @ApiBearerAuth('JWT-auth')
+  @UseGuards(JwtAuthGuard, PermissionGuard)
+  @RequirePermissions('RESERVATION_VIEW')
+  getById(@Param('id', new ParseUUIDPipe()) id: string, @CurrentUser() user: AuthenticatedUser) {
+    return this.workflows.getReservation(id, user);
+  }
+
   @Post()
   @ApiBearerAuth('JWT-auth')
   @UseGuards(JwtAuthGuard, PermissionGuard)

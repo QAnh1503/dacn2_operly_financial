@@ -26,7 +26,14 @@ export interface LoginPayload {
 export interface RegisterPayload {
   fullName: string
   phone: string
+  email: string
   password: string
+}
+
+export interface UpdateProfilePayload {
+  fullName?: string
+  phone?: string
+  email?: string | null
 }
 
 export interface AuthResponse {

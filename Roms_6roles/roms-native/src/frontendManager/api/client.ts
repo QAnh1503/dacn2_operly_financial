@@ -5,8 +5,6 @@ import { authService } from '@/services/modules/authService'
 import { useAuthStore } from '@/stores/authStore'
 import type { User } from '@/types/user.types'
 
-const API_BASE_URL = (process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:3001/api/v1').replace(/\/+$/, '')
-
 export class ApiError extends Error {
   constructor(public status: number, message: string, public details?: unknown) {
     super(message)

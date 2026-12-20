@@ -21,20 +21,19 @@ import {
   Clock,
   Users,
   MapPin,
-  QrCode,
   Utensils,
   RefreshCw,
   XCircle,
-  ShieldCheck,
-  User as UserIcon,
   AlertCircle,
   ChevronRight,
+  ShieldCheck,
 } from 'lucide-react-native'
 
 import { reservationService } from '@/services/modules/reservationService'
 import { useAuth } from '@/hooks/useAuth'
 import { useClientLocale } from '@/contexts/ClientLocaleContext'
 import { ROUTES } from '@/constants/routes'
+import { formatCustomerUSD } from '@/utils/formatCustomerUSD'
 import type { Reservation } from '@/types/reservation.types'
 
 const COLORS = {
@@ -58,6 +57,8 @@ const COLORS = {
 }
 
 const QUERY_KEY = ['my-reservations']
+
+const formatMoney = (value: number | string) => formatCustomerUSD(Number(value || 0))
 
 type ReservationStatusStyle = {
   label: string
@@ -241,8 +242,8 @@ export default function MyReservationsScreen() {
 
           <Text style={styles.loginDescription}>
             {t(
-              'Đăng nhập tài khoản để xem lại các đơn đặt bàn và mã QR check-in của bạn.',
-              'Log in to your account to view your reservations and check-in QR codes.',
+              'Đăng nhập để xem lịch sử đặt bàn, món đặt trước và trạng thái đặt cọc.',
+              'Log in to view reservation history, pre-orders, and deposit status.',
             )}
           </Text>
 
@@ -258,9 +259,6 @@ export default function MyReservationsScreen() {
       </View>
     )
   }
-
-  const userInitial =
-    user.fullName?.trim()?.charAt(0)?.toUpperCase() || 'U'
 
   return (
     <View style={styles.screen}>
@@ -278,77 +276,19 @@ export default function MyReservationsScreen() {
           }
         contentContainerStyle={styles.scrollContent}
       >
-        {/* PROFILE INFORMATION */}
-        <View style={styles.profileCard}>
-          <View style={styles.profileMain}>
-            <View style={styles.avatar}>
-              <Text style={styles.avatarText}>
-                {userInitial}
-              </Text>
-            </View>
-
-            <View style={styles.profileInfo}>
-              <View style={styles.profileNameRow}>
-                <Text
-                  style={styles.profileName}
-                  numberOfLines={2}
-                >
-                  {user.fullName || t('Người dùng', 'User')}
-                </Text>
-
-                <ShieldCheck
-                  size={17}
-                  color={COLORS.orange}
-                />
-              </View>
-
-              <View style={styles.roleBadge}>
-                <Text style={styles.roleBadgeText}>
-                  {user.role}
-                </Text>
-              </View>
-
-              {user.phone ? (
-                <Text style={styles.profileContact}>
-                  ☎ {user.phone}
-                </Text>
-              ) : null}
-
-              {user.email ? (
-                <Text
-                  style={styles.profileContact}
-                  numberOfLines={1}
-                >
-                  ✉ {user.email}
-                </Text>
-              ) : null}
-            </View>
-          </View>
-
-          <View style={styles.bookingTotal}>
-            <Text style={styles.bookingTotalLabel}>
-              {t('Tổng số đơn đặt:', 'Total Bookings:')}
-            </Text>
-
-            <Text style={styles.bookingTotalValue}>
-              {reservations.length}
-            </Text>
-          </View>
-        </View>
-
         {/* PAGE HEADER */}
         <View style={styles.pageHeader}>
           <Text style={styles.pageTitle}>
             {t(
-              'Lịch sử đặt bàn & Mã QR Check-in',
-              'Reservations & Check-in QR Codes',
+              'Lịch sử đặt bàn & món đặt trước',
+              'Reservation & Pre-order History',
             )}
           </Text>
 
           <Text style={styles.pageDescription}>
             {t(
-              'Theo dõi trạng thái duyệt chỗ, xem thông tin bàn ăn và xuất trình mã QR khi đến nhà hàng.',
-              'Track confirmation status, view assigned table, and present QR code upon arrival.',
+              'Theo dõi trạng thái đặt bàn, món đặt trước và tiền cọc của bạn.',
+              'Review reservation status, pre-ordered dishes, and deposit details.',
             )}
           </Text>
 
@@ -624,21 +564,37 @@ export default function MyReservationsScreen() {
                     </View>
                   ) : null}
 
+                  {res.reservationItems?.length ? (
+                    <View style={styles.preOrderSection}>
+                      <Text style={styles.specialRequestLabel}>
+                        {t('Món đặt trước', 'Pre-ordered dishes')}
+                      </Text>
+                      {res.reservationItems.map((item) => (
+                        <Text key={`${res.id}-${item.menuItemId}`} style={styles.specialRequestText}>
+                          {item.quantity} × {item.menuItem?.name ?? t('Món ăn', 'Dish')} · {formatMoney(item.unitPrice)}
+                        </Text>
+                      ))}
+                    </View>
+                  ) : null}
+
+                  {Number(res.depositAmount) > 0 ? (
+                    <View style={styles.depositInfo}>
+                      <Text style={styles.depositInfoText}>
+                        {t('Tiền cọc', 'Deposit')}: {formatMoney(res.depositAmount)} · {t('Trạng thái', 'Status')}: {res.depositStatus}
+                      </Text>
+                    </View>
+                  ) : null}
+
                   {/* ACTIONS */}
                   <View style={styles.cardActions}>
                     <Pressable
-                      style={styles.qrButton}
+                      style={styles.detailsButton}
                       onPress={() =>
                         handleOpenReservation(res)
                       }
                     >
-                      <QrCode
-                        size={17}
-                        color={COLORS.white}
-                      />
-
-                      <Text style={styles.qrButtonText}>
-                        {t('Mã QR Check-in', 'View QR Code')}
+                      <Text style={styles.detailsButtonText}>
+                        {t('Xem chi tiết', 'View details')}
                       </Text>
 
                       <ChevronRight
@@ -1164,6 +1120,29 @@ const styles = StyleSheet.create({
     lineHeight: 17,
   },
 
+  preOrderSection: {
+    backgroundColor: COLORS.grayLight,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 9,
+    padding: 10,
+    gap: 5,
+  },
+
+  depositInfo: {
+    backgroundColor: COLORS.blueLight,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    borderRadius: 9,
+    padding: 10,
+  },
+
+  depositInfoText: {
+    color: COLORS.blue,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+
   // Actions
   cardActions: {
     borderTopWidth: 1,
@@ -1172,7 +1151,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
 
-  qrButton: {
+  detailsButton: {
     backgroundColor: COLORS.orange,
     borderRadius: 10,
     minHeight: 43,
@@ -1183,7 +1162,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
 
-  qrButtonText: {
+  detailsButtonText: {
     color: COLORS.white,
     fontSize: 11,
     fontWeight: '800',

@@ -1,0 +1,81 @@
+The MIT License (MIT)
+
+Copyright (c) 2015-present 650 Industries, Inc. (aka Expo)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+
+Giai đoạn 1. Hoàn thiện nền tảng dùng chung
+Step 1 – Foundation
+Đây là những thành phần nhiều page cùng sử dụng.
+Thứ tự	Thư mục	Thành phần
+1	contexts/	CashierLocaleContext
+2	components/common/	AppButton
+3	components/common/	AppInput
+4	components/common/	AppModal
+5	components/common/	Loading, EmptyState, ErrorState
+6	components/common/	LanguageSwitcher, NotificationBell
+7	theme/	Colors, Spacing, Typography
+
+Mục tiêu: Các page sau này có thể tái sử dụng component, không phải viết lại giao diện và xử lý trạng thái nhiều lần.
+Giai đoạn 2. Hoàn thiện Cashier Components
+Step 2 – Cashier Components
+Thực hiện theo thứ tự:
+src/components/cashier/
+├── CashierSidebar.tsx
+├── MergeBillModal.tsx
+└── SplitBillModal.tsx
+
+
+- CashierSidebar: menu điều hướng, trạng thái active, song ngữ.
+- MergeBillModal: giao diện và xử lý gộp hóa đơn.
+- SplitBillModal: giao diện và xử lý tách hóa đơn.
+Giai đoạn 3. Hoàn thiện Cashier Pages
+Step 3 – Cashier Screens
+Mình đề xuất thứ tự sau:
+Thứ tự	File	Chức năng
+1	DashboardScreen.tsx	Tổng quan POS
+2	TableStatusScreen.tsx	Trạng thái bàn
+3	CheckoutScreen.tsx	Thanh toán
+4	PendingTableCheckoutScreen.tsx	Chi tiết thanh toán bàn đang chờ
+5	HistoryRefundScreen.tsx	Lịch sử và hoàn tiền
+6	RevenueAuditLogScreen.tsx	Doanh thu và Audit
+7	EndOfDayReportScreen.tsx	Báo cáo cuối ngày
+8	ProfileSettingsScreen.tsx	Cài đặt hồ sơ
+
+Giai đoạn 4. Navigation và kiểm thử Cashier
+- Kết nối các màn hình với CashierNavigator.
+- Kiểm tra RoleNavigator và phân quyền CASHIER.
+- Kết nối API, React Query và Zustand.
+- Kiểm tra luồng nghiệp vụ giữa bàn, hóa đơn và thanh toán.
+- Chạy TypeScript và thử giao diện trên Web/Android.
+
+Sau khi hoàn thành Cashier
+Chúng ta tiếp tục theo cùng quy trình:
+Thứ tự các nhóm tiếp theo
+1. Kitchen / KDS
+
+   Sidebar → Dashboard → Kitchen Queue → Inventory → Menu Management → AI Analytics.
+2. Manager
+
+   Shared Components → Sidebar/Header → Overview → Floor Map → Menu → Orders → HR → Attendance → các chức năng quản lý còn lại.
+3. Client QR
+
+   Footer và shared components → Home → Menu → Dish Detail → Cart → Order → Reservation → các trang còn lại.

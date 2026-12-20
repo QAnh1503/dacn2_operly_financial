@@ -158,4 +158,17 @@ export class OrderListQueryDto {
   @IsOptional()
   @IsUUID()
   sessionId?: string;
+
+  @IsOptional()
+  @Numeric(0)
+  @IsInt()
+  @Min(1)
+  page = 1;
+
+  @IsOptional()
+  @Numeric(0)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  pageSize = 50;
 }

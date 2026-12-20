@@ -9,6 +9,7 @@ import EndOfDayReportScreen from '@/screens/cashier/EndOfDayReportScreen'
 import PendingTableCheckoutScreen from '@/screens/cashier/PendingTableCheckoutScreen'
 import TableStatusScreen from '@/screens/cashier/TableStatusScreen'
 import RevenueAuditLogScreen from '@/screens/cashier/RevenueAuditLogScreen'
+import WaiterFloorScreen from '@/screens/waiter/WaiterFloorScreen'
 
 // Customer
 import ReservationDetailScreen from '@/screens/client/ReservationDetailScreen'
@@ -17,6 +18,7 @@ import MenuScreen from '@/screens/client/MenuScreen'
 import MyReservationsScreen from '@/screens/client/MyReservationsScreen'
 import OrderStatusScreen from '@/screens/client/OrderStatusScreen'
 import ReservationScreen from '@/screens/client/ReservationScreen'
+import CustomerProfileScreen from '@/screens/client/CustomerProfileScreen'
 import DepositScreen from '@/screens/client/DepositScreen'
 
 // Chef / Kitchen
@@ -61,6 +63,9 @@ export default function RoleNavigator({ role }: Props) {
 
             case 'CUSTOMER':
               return <HomeScreen />
+
+            case 'WAITER':
+              return <WaiterFloorScreen />
 
             default:
               return <RoleHomeScreen {...props} role={role} />
@@ -120,6 +125,11 @@ export default function RoleNavigator({ role }: Props) {
           <Stack.Screen
             name="MyReservations"
             component={MyReservationsScreen}
+          />
+
+          <Stack.Screen
+            name="CustomerProfile"
+            component={CustomerProfileScreen}
           />
 
           <Stack.Screen

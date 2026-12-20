@@ -1,18 +1,20 @@
 
 import React, {
-  useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react'
 
 import {
   Alert,
   Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
   useWindowDimensions,
 } from 'react-native'
@@ -25,19 +27,19 @@ import {
   Clock3,
   CreditCard,
   Menu,
+  Printer,
   QrCode,
   RefreshCw,
+  Scissors,
+  Search,
+  Users,
   WalletCards,
   X,
 } from 'lucide-react-native'
 
 import type { LucideIcon } from 'lucide-react-native'
 
-import {
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import {
   useNavigation,
@@ -55,13 +57,12 @@ import Loading from '@/components/common/Loading'
 
 import { colors, radius, spacing } from '@/theme'
 import { orderService } from '@/services/modules/orderService'
+import { billingService, type BillingBillDetail } from '@/services/modules/billingService'
+import { useCashierBilling } from '@/hooks/useCashierBilling'
 import { ROUTES } from '@/constants/routes'
 import { useCashierLocale } from '@/contexts/CashierLocaleContext'
 
-import type {
-  Order,
-  PaymentMethod,
-} from '@/types/order.types'
+import type { Order } from '@/types/order.types'
 
 /* =========================================================
    TYPES
@@ -69,6 +70,7 @@ import type {
 
 type CheckoutMethod =
   | 'CASH'
+  | 'CARD'
   | 'BANK_TRANSFER'
   | 'E_WALLET'
 
@@ -81,11 +83,19 @@ interface OrderWithBillingSession extends Order {
   billingSessionId?: string
 }
 
+interface CompletedReceipt {
+  bill?: BillingBillDetail
+  order: Order
+  payment: { id: string; status: string; amountPaid?: number | string; changeAmount?: number | string }
+  sessionClosed: boolean
+}
+
 interface PaymentOption {
   id: CheckoutMethod
   label: string
   viLabel: string
   icon: LucideIcon
+  supported: boolean
 }
 
 interface PanelProps {
@@ -105,7 +115,7 @@ interface PriceRowProps {
    CONSTANTS
 ========================================================= */
 
-const DESKTOP_BREAKPOINT = 900
+const DESKTOP_BREAKPOINT = 1280
 const SIDEBAR_WIDTH = 260
 
 const PAYMENT_OPTIONS: PaymentOption[] = [
@@ -114,18 +124,28 @@ const PAYMENT_OPTIONS: PaymentOption[] = [
     label: 'Cash',
     viLabel: 'Tiền mặt',
     icon: Banknote,
+    supported: true,
+  },
+  {
+    id: 'CARD',
+    label: 'Card terminal',
+    viLabel: 'Thẻ / máy quẹt',
+    icon: CreditCard,
+    supported: false,
   },
   {
     id: 'BANK_TRANSFER',
     label: 'Bank transfer',
     viLabel: 'Chuyển khoản',
     icon: QrCode,
+    supported: false,
   },
   {
     id: 'E_WALLET',
     label: 'E-Wallet',
     viLabel: 'Ví điện tử',
     icon: WalletCards,
+    supported: false,
   },
 ]
 
@@ -140,6 +160,11 @@ const formatCurrency = (value: number): string => {
 }
 
 const getTableLabel = (order: Order): string => {
+  const sessionTable = (order as OrderWithBillingSession).session?.table as { tableNumber?: string | number } | undefined
+  if (sessionTable?.tableNumber !== undefined && sessionTable.tableNumber !== null) {
+    return `Bàn ${sessionTable.tableNumber}`
+  }
+
   if (order.table?.name) {
     return order.table.name
   }
@@ -166,6 +191,7 @@ const getBillingSessionId = (
   return (
     candidate.billingSessionId ||
     candidate.sessionId ||
+    candidate.session?.id ||
     null
   )
 }
@@ -246,10 +272,10 @@ function PriceRow({
 export default function PendingTableCheckoutScreen() {
   const navigation = useNavigation<any>()
   const route = useRoute<any>()
-  const queryClient = useQueryClient()
 
   const { width } = useWindowDimensions()
   const { t } = useCashierLocale()
+  const queryClient = useQueryClient()
 
   const isDesktop = width >= DESKTOP_BREAKPOINT
 
@@ -266,6 +292,14 @@ export default function PendingTableCheckoutScreen() {
   const [sidebarVisible, setSidebarVisible] =
     useState(false)
 
+  const [selectedQueueOrderId, setSelectedQueueOrderId] = useState<string | null>(null)
+  const [queueSearch, setQueueSearch] = useState('')
+  const [floorFilter, setFloorFilter] = useState<number | null>(null)
+  const [cashReceived, setCashReceived] = useState('')
+  const [splitVisible, setSplitVisible] = useState(false)
+  const [splitGuestCount, setSplitGuestCount] = useState('2')
+  const [receipt, setReceipt] = useState<CompletedReceipt | null>(null)
+
   const [selectedPayment, setSelectedPayment] =
     useState<CheckoutMethod>('CASH')
 
@@ -274,6 +308,10 @@ export default function PendingTableCheckoutScreen() {
 
   const [appliedDiscountCode, setAppliedDiscountCode] =
     useState('')
+
+  const [discountPercent, setDiscountPercent] = useState('')
+  const [discountReason, setDiscountReason] = useState('')
+  const paymentKeyRef = useRef('')
 
   /* -------------------------------------------------------
      NAVIGATION
@@ -324,25 +362,38 @@ export default function PendingTableCheckoutScreen() {
     queryKey: ['cashier', 'pending-payment'],
     queryFn: orderService.getPendingPayment,
     refetchInterval: 30_000,
+    retry: false,
+    staleTime: 10_000,
+    refetchOnWindowFocus: false,
   })
 
-  const pendingOrders = Array.isArray(
-    pendingOrdersQuery.data,
+  const pendingOrders = useMemo(
+    () => Array.isArray(pendingOrdersQuery.data) ? pendingOrdersQuery.data : [],
+    [pendingOrdersQuery.data],
   )
-    ? pendingOrdersQuery.data
-    : []
 
   const selectedOrder = useMemo(() => {
-    if (requestedOrderId) {
-      return (
-        pendingOrders.find(
-          order => order.id === requestedOrderId,
-        ) ?? null
-      )
-    }
+    const targetId = selectedQueueOrderId ?? requestedOrderId
+    return (targetId ? pendingOrders.find(order => order.id === targetId) : undefined)
+      ?? pendingOrders[0]
+      ?? receipt?.order
+      ?? null
+  }, [pendingOrders, receipt, requestedOrderId, selectedQueueOrderId])
 
-    return pendingOrders[0] ?? null
-  }, [pendingOrders, requestedOrderId])
+  const availableFloors = useMemo(() => [...new Set(
+    pendingOrders.map(order => (order as OrderWithBillingSession).session?.table?.floor)
+      .filter((floor): floor is number => Number.isFinite(floor)),
+  )].sort((a, b) => a - b), [pendingOrders])
+
+  const visiblePendingOrders = useMemo(() => {
+    const search = queueSearch.trim().toLowerCase()
+    return pendingOrders.filter(order => {
+      const floor = (order as OrderWithBillingSession).session?.table?.floor
+      const matchesFloor = floorFilter === null || floor === floorFilter
+      const matchesSearch = !search || `${getTableLabel(order)} ${order.orderCode ?? ''}`.toLowerCase().includes(search)
+      return matchesFloor && matchesSearch
+    })
+  }, [floorFilter, pendingOrders, queueSearch])
 
   const orderItems = useMemo(() => {
     if (!selectedOrder) return []
@@ -352,110 +403,94 @@ export default function PendingTableCheckoutScreen() {
       : []
   }, [selectedOrder])
 
-  /* -------------------------------------------------------
-     RESET FORM WHEN ORDER CHANGES
-  ------------------------------------------------------- */
+  const sessionId = selectedOrder ? getBillingSessionId(selectedOrder) : null
 
-  useEffect(() => {
-    setSelectedPayment('CASH')
-    setDiscountCode('')
-    setAppliedDiscountCode('')
-  }, [selectedOrder?.id])
+  const cashierBilling = useCashierBilling(sessionId, t, {
+    onPaymentSuccess: (result, closed, paidBill) => {
+      paymentKeyRef.current = ''
+      if (result.payment.status === 'SUCCESS' && selectedOrder) {
+        setReceipt({ bill: paidBill, order: selectedOrder, payment: result.payment, sessionClosed: closed })
+        return
+      }
+      Alert.alert(
+        t('Thanh toán đang chờ xác minh', 'Payment is awaiting verification'),
+        t('Backend chưa xác nhận thanh toán thành công. Hóa đơn vẫn chưa được coi là đã thanh toán.', 'The backend has not confirmed a successful payment. The bill is not treated as paid.'),
+      )
+    },
+    onPromotionSuccess: (code) => {
+      setAppliedDiscountCode(code)
+      setDiscountCode('')
+    },
+    onDiscountRequestSuccess: () => {
+      setDiscountPercent('')
+      setDiscountReason('')
+      Alert.alert(t('Đã gửi yêu cầu', 'Request submitted'), t('Yêu cầu giảm giá đã được chuyển đến Manager để phê duyệt.', 'The discount request was sent to a Manager for review.'))
+    },
+  })
+
+  const splitMutation = useMutation({
+    mutationFn: async (guestCount: number) => {
+      const currentBill = await cashierBilling.prepareBill()
+      const allocateCents = (amount: number, count: number) => {
+        const totalCents = Math.round(amount * 100)
+        const base = Math.floor(totalCents / count)
+        const remainder = totalCents - base * count
+        return Array.from({ length: count }, (_, index) => base + (index < remainder ? 1 : 0))
+      }
+      const amounts = allocateCents(Number(currentBill.finalAmount), guestCount)
+      const discounts = allocateCents(Number(currentBill.discountAmount), guestCount)
+      const parts = amounts.map((amount, index) => ({
+        amount: amount / 100,
+        discountAmount: discounts[index]! / 100,
+      }))
+      return billingService.splitBill(currentBill.id, parts)
+    },
+    onSuccess: async (result) => {
+      setSplitVisible(false)
+      await queryClient.invalidateQueries({ queryKey: ['cashier', 'pending-payment'] })
+      await queryClient.invalidateQueries({ queryKey: ['cashier', 'bill', sessionId] })
+      Alert.alert(
+        t('Đã tách hóa đơn', 'Bill split'),
+        t(`Đã tạo ${result.children.length} hóa đơn thanh toán riêng.`, `${result.children.length} separate bills were created.`),
+      )
+    },
+    onError: (error) => {
+      Alert.alert(t('Không thể tách hóa đơn', 'Unable to split bill'), error.message)
+    },
+  })
 
   /* -------------------------------------------------------
      ORDER TOTALS
   ------------------------------------------------------- */
 
-  const subtotal = selectedOrder?.subtotal ?? 0
+  const bill = cashierBilling.bill
+  const subtotal = Number(bill?.subtotalAmount ?? selectedOrder?.subtotal ?? 0)
 
   const discountAmount =
-    selectedOrder?.discountAmount ?? 0
+    Number(bill?.discountAmount ?? selectedOrder?.discountAmount ?? 0)
 
   const total =
-    selectedOrder?.totalAmount ?? 0
+    Number(bill?.finalAmount ?? selectedOrder?.totalAmount ?? 0)
+
+  const collectedAmount = bill?.payments.reduce((sum, payment) => {
+    const paid = Number(payment.amountPaid) || 0
+    const change = Number(payment.changeAmount) || 0
+    if (payment.status === 'SUCCESS') return sum + Math.max(0, paid - change)
+    if (payment.status === 'PENDING') return sum + paid
+    return sum
+  }, 0) ?? 0
+  const amountDue = Math.max(0, total - collectedAmount)
+  const amountReceived = cashReceived.trim() ? Number(cashReceived) : amountDue
+  const cashChange = Math.max(0, (Number.isFinite(amountReceived) ? amountReceived : 0) - amountDue)
+
+  const hasOpenDiscountRequest = Boolean(
+    bill?.discounts?.some(request => ['PENDING', 'APPROVED'].includes(request.status)),
+  )
 
   const otherCharges = Math.max(
     0,
     total - Math.max(0, subtotal - discountAmount),
   )
-
-  /* -------------------------------------------------------
-     PAYMENT MUTATION
-  ------------------------------------------------------- */
-
-  const paymentMutation = useMutation({
-    mutationFn: ({
-      sessionId,
-      paymentMethod,
-      couponCode,
-    }: {
-      sessionId: string
-      paymentMethod: PaymentMethod
-      couponCode?: string
-    }) =>
-      orderService.processPayment(sessionId, {
-        paymentMethod,
-        couponCode,
-      }),
-
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({
-        queryKey: [
-          'cashier',
-          'pending-payment',
-        ],
-      })
-
-      await queryClient.invalidateQueries({
-        queryKey: [
-          'cashier',
-          'transactions',
-        ],
-      })
-
-      await queryClient.invalidateQueries({
-        queryKey: [
-          'cashier',
-          'revenue',
-        ],
-      })
-
-      Alert.alert(
-        t(
-          'Thanh toán thành công',
-          'Payment completed',
-        ),
-        t(
-          'Đơn hàng đã được thanh toán thành công.',
-          'The order has been paid successfully.',
-        ),
-        [
-          {
-            text: 'OK',
-            onPress: () => navigation.goBack(),
-          },
-        ],
-      )
-    },
-
-    onError: error => {
-      const message =
-        error instanceof Error
-          ? error.message
-          : t(
-              'Không thể thực hiện thanh toán. Vui lòng thử lại.',
-              'Unable to process payment. Please try again.',
-            )
-
-      Alert.alert(
-        t(
-          'Thanh toán thất bại',
-          'Payment failed',
-        ),
-        message,
-      )
-    },
-  })
 
   /* -------------------------------------------------------
      HANDLERS
@@ -471,19 +506,44 @@ export default function PendingTableCheckoutScreen() {
       .toUpperCase()
 
     if (!code) {
-      setAppliedDiscountCode('')
       return
     }
 
-    // Backend validates the coupon when payment is submitted.
-    // Không tự tính giảm giá ở Frontend.
-    setAppliedDiscountCode(code)
-    setDiscountCode(code)
+    if (!sessionId) return
+    cashierBilling.applyPromotion(code)
   }
 
-  const handleRemoveDiscount = () => {
-    setAppliedDiscountCode('')
-    setDiscountCode('')
+  const handleRequestDiscount = () => {
+    const percentage = Number(discountPercent)
+    if (!sessionId || !Number.isFinite(percentage) || percentage <= 0 || percentage > 100 || !discountReason.trim()) {
+      Alert.alert(t('Thiếu thông tin', 'Missing information'), t('Nhập phần trăm giảm giá và lý do yêu cầu.', 'Enter the requested percentage and a reason.'))
+      return
+    }
+    cashierBilling.requestDiscount(percentage, discountReason.trim())
+  }
+
+  const handleSplitBill = () => {
+    const count = Number(splitGuestCount)
+    if (!Number.isInteger(count) || count < 2 || count > 50) {
+      Alert.alert(t('Số khách không hợp lệ', 'Invalid guest count'), t('Nhập số khách từ 2 đến 50.', 'Enter between 2 and 50 guests.'))
+      return
+    }
+    if (hasOpenDiscountRequest) {
+      Alert.alert(t('Yêu cầu đang chờ duyệt', 'Discount request is open'), t('Hãy hoàn tất yêu cầu giảm giá trước khi tách hóa đơn.', 'Resolve the discount request before splitting the bill.'))
+      return
+    }
+    splitMutation.mutate(count)
+  }
+
+  const handlePrintReceipt = () => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      window.print()
+      return
+    }
+    Alert.alert(
+      t('In hóa đơn chưa khả dụng', 'Receipt printing is unavailable'),
+      t('Thiết bị này chưa được cấu hình dịch vụ máy in.', 'A printer service is not configured for this device.'),
+    )
   }
 
   const handlePayment = () => {
@@ -518,41 +578,57 @@ export default function PendingTableCheckoutScreen() {
       return
     }
 
+    if (selectedPayment !== 'CASH') {
+      Alert.alert(
+        t('Phương thức chưa được cấu hình', 'Payment method is not configured'),
+        t('Backend hiện chỉ hỗ trợ thanh toán tiền mặt đã xác nhận. Không có giao dịch nào được gửi.', 'The backend currently supports verified cash settlement only. No payment request was sent.'),
+      )
+      return
+    }
+
     const paymentLabel =
       PAYMENT_OPTIONS.find(
         option => option.id === selectedPayment,
       )?.label ?? selectedPayment
 
-    Alert.alert(
-      t(
-        'Xác nhận thanh toán',
-        'Confirm payment',
-      ),
-      `${t(
-        'Tổng thanh toán',
-        'Total amount',
-      )}: ${formatCurrency(total)}\n${t(
-        'Phương thức',
-        'Method',
-      )}: ${paymentLabel}`,
-      [
-        {
-          text: t('Hủy', 'Cancel'),
-          style: 'cancel',
-        },
-        {
-          text: t('Xác nhận', 'Confirm'),
-          onPress: () => {
-            paymentMutation.mutate({
-              sessionId,
-              paymentMethod: selectedPayment,
-              couponCode:
-                appliedDiscountCode || undefined,
-            })
-          },
-        },
-      ],
-    )
+    void cashierBilling.prepareBill()
+      .then((bill) => {
+        const collected = bill.payments.reduce((sum, payment) => {
+          const paid = Number(payment.amountPaid) || 0
+          const change = Number(payment.changeAmount) || 0
+          if (payment.status === 'SUCCESS') return sum + Math.max(0, paid - change)
+          if (payment.status === 'PENDING') return sum + paid
+          return sum
+        }, 0)
+        const due = Math.max(0, Number(bill.finalAmount) - collected)
+        const received = cashReceived.trim() ? Number(cashReceived) : due
+        if (!Number.isFinite(received) || received < due) {
+          Alert.alert(t('Chưa đủ tiền mặt', 'Insufficient cash'), t('Số tiền khách đưa phải bằng hoặc lớn hơn số dư cần thanh toán.', 'Cash received must cover the remaining balance.'))
+          return
+        }
+        Alert.alert(
+          t('Xác nhận thanh toán', 'Confirm payment'),
+          `${t('Còn phải thu', 'Balance due')}: ${formatCurrency(due)}\n${t('Khách đưa', 'Cash received')}: ${formatCurrency(received)}\n${t('Tiền thừa', 'Change')}: ${formatCurrency(received - due)}\n${t('Phương thức', 'Method')}: ${paymentLabel}`,
+          [
+            { text: t('Hủy', 'Cancel'), style: 'cancel' },
+            {
+              text: t('Xác nhận', 'Confirm'),
+              onPress: () => {
+                if (!paymentKeyRef.current) {
+                  paymentKeyRef.current = `cash-${Date.now()}-${Math.random().toString(36).slice(2)}`
+                }
+                cashierBilling.pay('CASH', paymentKeyRef.current, received)
+              },
+            },
+          ],
+        )
+      })
+      .catch((error: unknown) => {
+        Alert.alert(
+          t('Chưa thể lập hóa đơn', 'Unable to prepare bill'),
+          error instanceof Error ? error.message : t('Hãy xác nhận rằng tất cả món đã được phục vụ.', 'Confirm that all order items have been served.'),
+        )
+      })
   }
 
   /* -------------------------------------------------------
@@ -795,7 +871,7 @@ export default function PendingTableCheckoutScreen() {
      ORDER NOT FOUND
   ------------------------------------------------------- */
 
-  if (!selectedOrder) {
+  if (!selectedOrder && !receipt) {
     return (
       <SafeAreaView
         style={styles.root}
@@ -898,6 +974,69 @@ export default function PendingTableCheckoutScreen() {
             }
           >
             {renderPageHeader()}
+
+            <View style={isDesktop ? styles.posColumns : styles.mobilePosColumns}>
+              <View style={isDesktop ? styles.queueColumn : undefined}>
+                <Panel>
+                  <View style={styles.queueHeading}>
+                    <View>
+                      <Text style={styles.sectionTitle}>{t('Hàng chờ thanh toán', 'Billing queue')}</Text>
+                      <Text style={styles.metaText}>{pendingOrders.length} {t('đơn đang mở', 'open orders')}</Text>
+                    </View>
+                    <View style={styles.queueCount}><Text style={styles.queueCountText}>{pendingOrders.length}</Text></View>
+                  </View>
+                  <View style={styles.queueSearch}>
+                    <Search size={16} color={colors.textMuted} />
+                    <TextInput
+                      value={queueSearch}
+                      onChangeText={setQueueSearch}
+                      placeholder={t('Tìm bàn hoặc mã đơn…', 'Search table or order…')}
+                      placeholderTextColor={colors.textMuted}
+                      style={styles.queueSearchInput}
+                      accessibilityLabel={t('Tìm bàn hoặc mã đơn', 'Search table or order')}
+                    />
+                  </View>
+                  <View style={styles.floorFilters}>
+                    <Pressable onPress={() => setFloorFilter(null)} style={[styles.floorChip, floorFilter === null && styles.floorChipActive]}>
+                      <Text style={[styles.floorChipText, floorFilter === null && styles.floorChipTextActive]}>{t('Tất cả', 'All')}</Text>
+                    </Pressable>
+                    {availableFloors.map(floor => (
+                      <Pressable key={floor} onPress={() => setFloorFilter(floor)} style={[styles.floorChip, floorFilter === floor && styles.floorChipActive]}>
+                        <Text style={[styles.floorChipText, floorFilter === floor && styles.floorChipTextActive]}>{t(`Tầng ${floor}`, `Floor ${floor}`)}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                  {visiblePendingOrders.length ? visiblePendingOrders.map(order => {
+                    const active = selectedOrder?.id === order.id
+                    return (
+                      <Pressable
+                        key={order.id}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active }}
+                        onPress={() => setSelectedQueueOrderId(order.id)}
+                        style={[styles.queueOrder, active && styles.queueOrderActive]}
+                      >
+                        <View style={styles.queueOrderTop}>
+                          <Text style={styles.queueTable}>{getTableLabel(order)}</Text>
+                          <Text style={styles.queueOrderAmount}>{formatCurrency(Number(active && bill ? bill.finalAmount : order.totalAmount))}</Text>
+                        </View>
+                        <View style={styles.queueOrderBottom}>
+                          <Text style={styles.queueOrderMeta} numberOfLines={1}>#{getOrderCode(order)}</Text>
+                          <Text style={styles.queueOrderMeta}>{order.items.length} {t('món', 'items')}</Text>
+                        </View>
+                        <View style={styles.queueStatus}>
+                          <View style={styles.statusDot} />
+                          <Text style={styles.queueStatusText}>{t('Đã phục vụ · chờ thanh toán', 'Served · awaiting payment')}</Text>
+                        </View>
+                      </Pressable>
+                    )
+                  }) : (
+                    <Text style={styles.queueEmpty}>{t('Không có đơn phù hợp bộ lọc.', 'No orders match this filter.')}</Text>
+                  )}
+                </Panel>
+              </View>
+
+              <View style={isDesktop ? styles.detailsColumn : undefined}>
 
             {/* ORDER INFORMATION */}
 
@@ -1031,6 +1170,8 @@ export default function PendingTableCheckoutScreen() {
               )}
             </Panel>
 
+              </View>
+              <View style={isDesktop ? styles.settlementColumn : undefined}>
             {/* ORDER SUMMARY */}
 
             <Panel>
@@ -1088,6 +1229,18 @@ export default function PendingTableCheckoutScreen() {
                   {formatCurrency(total)}
                 </Text>
               </View>
+              <View style={styles.splitActions}>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={cashierBilling.paymentPending || splitMutation.isPending || !bill?.id || bill.status !== 'UNPAID'}
+                  onPress={() => setSplitVisible(true)}
+                  style={styles.splitButton}
+                >
+                  <Users size={17} color={colors.brand} />
+                  <Text style={styles.splitButtonText}>{t('Tách theo số khách', 'Split by guests')}</Text>
+                </Pressable>
+                <Text style={styles.splitHint}>{t('Tách theo từng món chưa được API hiện tại hỗ trợ.', 'Item-level splitting is not supported by the current API.')}</Text>
+              </View>
             </Panel>
 
             {/* COUPON */}
@@ -1111,7 +1264,7 @@ export default function PendingTableCheckoutScreen() {
                     )}
                     autoCapitalize="characters"
                     editable={
-                      !paymentMutation.isPending
+                      !cashierBilling.paymentPending
                     }
                   />
                 </View>
@@ -1123,10 +1276,15 @@ export default function PendingTableCheckoutScreen() {
                   )}
                   variant="secondary"
                   size="sm"
+                  loading={cashierBilling.promotionPending}
                   onPress={handleApplyDiscount}
                   disabled={
                     !discountCode.trim() ||
-                    paymentMutation.isPending
+                    cashierBilling.paymentPending ||
+                    cashierBilling.promotionPending ||
+                    Boolean(bill?.promotionId) ||
+                      discountAmount > 0 ||
+                      hasOpenDiscountRequest
                   }
                 />
               </View>
@@ -1143,24 +1301,98 @@ export default function PendingTableCheckoutScreen() {
                   >
                     {appliedDiscountCode} —{' '}
                     {t(
-                      'Sẽ được Backend xác thực khi thanh toán.',
-                      'Will be validated by the Backend during payment.',
+                      'Đã được Backend xác thực và áp dụng.',
+                      'Validated and applied by the backend.',
                     )}
                   </Text>
-
-                  <Pressable
-                    onPress={handleRemoveDiscount}
-                    disabled={
-                      paymentMutation.isPending
-                    }
-                    hitSlop={8}
-                  >
-                    <Text style={styles.removeCoupon}>
-                      {t('Xóa', 'Remove')}
-                    </Text>
-                  </Pressable>
                 </View>
               ) : null}
+
+              {cashierBilling.eligiblePromotionsLoading ? (
+                <Text style={styles.metaText}>
+                  {t('Đang tải ưu đãi phù hợp...', 'Loading eligible promotions...')}
+                </Text>
+              ) : null}
+              {cashierBilling.eligiblePromotionsError ? (
+                <Text style={styles.metaText}>
+                  {t('Không thể tải ưu đãi từ Backend.', 'Eligible promotions could not be loaded from the backend.')}
+                </Text>
+              ) : null}
+              {cashierBilling.eligiblePromotions.length > 0 ? (
+                <View style={styles.promotionSuggestions}>
+                  <Text style={styles.metaText}>
+                    {t('Ưu đãi đang hợp lệ cho hóa đơn này', 'Promotions currently eligible for this bill')}
+                  </Text>
+                  {cashierBilling.eligiblePromotions.map((promotion) => (
+                    <View key={promotion.id} style={styles.promotionSuggestion}>
+                      <View style={styles.promotionSuggestionCopy}>
+                        <Text style={styles.couponNoticeText}>{promotion.code}</Text>
+                        <Text style={styles.metaText}>
+                          {promotion.description || t('Ưu đãi hiện có', 'Active offer')} · {t('Giảm', 'Save')} {formatCurrency(Number(promotion.discountAmount))}
+                        </Text>
+                      </View>
+                      <AppButton
+                        label={t('Dùng mã', 'Use')}
+                        variant="secondary"
+                        size="sm"
+                        loading={cashierBilling.promotionPending}
+                        disabled={cashierBilling.paymentPending || cashierBilling.promotionPending || hasOpenDiscountRequest}
+                        onPress={() => cashierBilling.applyPromotion(promotion.code)}
+                      />
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+            </Panel>
+
+            <Panel>
+              <Text style={styles.sectionTitle}>
+                {t('Yêu cầu giảm giá', 'Request a discount')}
+              </Text>
+              <Text style={styles.metaText}>
+                {t('Manager phải phê duyệt trước khi mức giảm được áp dụng.', 'A Manager must approve before the discount can be applied.')}
+              </Text>
+              <View style={styles.couponRow}>
+                <View style={styles.couponInput}>
+                  <AppInput
+                    value={discountPercent}
+                    onChangeText={setDiscountPercent}
+                    placeholder={t('Phần trăm (ví dụ 10)', 'Percentage (for example 10)')}
+                    keyboardType="decimal-pad"
+                    editable={!cashierBilling.discountRequestPending}
+                  />
+                </View>
+              </View>
+              <AppInput
+                value={discountReason}
+                onChangeText={setDiscountReason}
+                placeholder={t('Lý do yêu cầu Manager duyệt', 'Reason for Manager review')}
+                editable={!cashierBilling.discountRequestPending}
+              />
+              {bill?.discounts?.map(request => (
+                <View key={request.id} style={styles.couponNotice}>
+                  <Text style={styles.couponNoticeText}>
+                    {`${request.terms.percentage ?? ''}% · ${request.status}`}
+                  </Text>
+                  {request.status === 'APPROVED' ? (
+                    <AppButton
+                      label={t('Áp dụng phê duyệt', 'Apply approval')}
+                      size="sm"
+                      loading={cashierBilling.applyDiscountPending}
+                      disabled={cashierBilling.applyDiscountPending || !bill?.id}
+                      onPress={() => cashierBilling.applyDiscount(request.id)}
+                    />
+                  ) : null}
+                </View>
+              ))}
+              <AppButton
+                label={t('Gửi yêu cầu đến Manager', 'Send request to Manager')}
+                variant="secondary"
+                size="sm"
+                loading={cashierBilling.discountRequestPending}
+                disabled={cashierBilling.discountRequestPending || !discountPercent.trim() || !discountReason.trim() || Boolean(bill?.promotionId) || discountAmount > 0 || hasOpenDiscountRequest}
+                onPress={handleRequestDiscount}
+              />
             </Panel>
 
             {/* PAYMENT METHOD */}
@@ -1188,11 +1420,9 @@ export default function PendingTableCheckoutScreen() {
                         selected: active,
                       }}
                       disabled={
-                        paymentMutation.isPending
+                        cashierBilling.paymentPending || !option.supported
                       }
-                      onPress={() =>
-                        setSelectedPayment(option.id)
-                      }
+                      onPress={() => setSelectedPayment(option.id)}
                       style={[
                         styles.paymentOption,
                         active &&
@@ -1237,7 +1467,9 @@ export default function PendingTableCheckoutScreen() {
                         <Text
                           style={styles.paymentSubLabel}
                         >
-                          {option.label}
+                          {option.supported
+                            ? option.label
+                            : t('Chưa cấu hình ở Backend', 'Not configured in Backend')}
                         </Text>
                       </View>
 
@@ -1258,6 +1490,44 @@ export default function PendingTableCheckoutScreen() {
                   )
                 })}
               </View>
+              {selectedPayment === 'CASH' ? (
+                <View style={styles.cashPanel}>
+                  <Text style={styles.cashLabel}>{t('Tiền mặt khách đưa', 'Cash received')}</Text>
+                  <View style={styles.cashInputRow}>
+                    <TextInput
+                      value={cashReceived}
+                      onChangeText={value => setCashReceived(value.replace(/[^0-9]/g, ''))}
+                      placeholder={String(Math.round(amountDue))}
+                      keyboardType="number-pad"
+                      style={styles.cashInput}
+                      accessibilityLabel={t('Tiền mặt khách đưa', 'Cash received')}
+                    />
+                    <Text style={styles.cashCurrency}>VND</Text>
+                  </View>
+                  <View style={styles.cashSuggestions}>
+                    {[
+                      { label: t('Đủ tiền', 'Exact'), amount: amountDue },
+                      { label: '+10k', amount: amountDue + 10_000 },
+                      { label: '+50k', amount: amountDue + 50_000 },
+                      { label: '+100k', amount: amountDue + 100_000 },
+                    ].map(option => (
+                      <Pressable key={option.label} onPress={() => setCashReceived(String(Math.ceil(option.amount)))} style={styles.cashSuggestion}>
+                        <Text style={styles.cashSuggestionText}>{option.label}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                  <View style={styles.changeRow}>
+                    <Text style={styles.changeLabel}>{t('Tiền thừa trả khách', 'Change due')}</Text>
+                    <Text style={styles.changeValue}>{formatCurrency(cashChange)}</Text>
+                  </View>
+                </View>
+              ) : (
+                <View style={styles.unsupportedPayment}>
+                  <Text style={styles.unsupportedPaymentText}>
+                    {t('Phương thức này chưa có provider và xác minh giao dịch trong backend.', 'This method has no configured backend provider or transaction verification.')}
+                  </Text>
+                </View>
+              )}
             </Panel>
 
             {/* BILLING SESSION WARNING */}
@@ -1295,7 +1565,7 @@ export default function PendingTableCheckoutScreen() {
                   </Text>
 
                   <Text style={styles.footerTotal}>
-                    {formatCurrency(total)}
+                    {formatCurrency(amountDue)}
                   </Text>
                 </View>
 
@@ -1326,11 +1596,13 @@ export default function PendingTableCheckoutScreen() {
                   'Confirm payment',
                 )}
                 size="lg"
-                loading={paymentMutation.isPending}
+                loading={cashierBilling.paymentPending}
                 disabled={
-                  paymentMutation.isPending ||
+                  cashierBilling.paymentPending ||
                   !getBillingSessionId(selectedOrder) ||
-                  orderItems.length === 0
+                  orderItems.length === 0 ||
+                  selectedPayment !== 'CASH' ||
+                  amountReceived < amountDue
                 }
                 onPress={handlePayment}
                 leftIcon={
@@ -1350,9 +1622,115 @@ export default function PendingTableCheckoutScreen() {
             </Panel>
 
             <View style={styles.bottomSpace} />
+              </View>
+            </View>
           </ScrollView>
         </View>
       </View>
+
+      <Modal
+        visible={splitVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setSplitVisible(false)}
+      >
+        <View style={styles.receiptOverlay}>
+          <View style={styles.splitModal}>
+            <View style={styles.modalHeading}>
+              <View style={styles.modalIcon}><Users size={19} color={colors.brand} /></View>
+              <View style={styles.modalHeadingCopy}>
+                <Text style={styles.modalTitle}>{t('Tách hóa đơn theo số khách', 'Split bill by guests')}</Text>
+                <Text style={styles.metaText}>{t('Tổng hóa đơn', 'Bill total')}: {formatCurrency(total)}</Text>
+              </View>
+              <Pressable accessibilityRole="button" onPress={() => setSplitVisible(false)} style={styles.modalClose}>
+                <X size={18} color={colors.textSecondary} />
+              </Pressable>
+            </View>
+            <Text style={styles.modalDescription}>{t('Backend sẽ chia đều số tiền và phân bổ phần lẻ chính xác giữa các hóa đơn.', 'The backend will divide the amount evenly and allocate any remainder across the child bills.')}</Text>
+            <Text style={styles.cashLabel}>{t('Số khách', 'Number of guests')}</Text>
+            <TextInput
+              value={splitGuestCount}
+              onChangeText={value => setSplitGuestCount(value.replace(/[^0-9]/g, ''))}
+              keyboardType="number-pad"
+              style={styles.cashInput}
+              accessibilityLabel={t('Số khách', 'Number of guests')}
+            />
+            <Text style={styles.splitHint}>{t('Hiện backend hỗ trợ tách theo số tiền; tách từng món chưa được hỗ trợ.', 'The backend supports amount-based splits; item-level allocation is not available.')}</Text>
+            <View style={styles.modalActions}>
+              <AppButton label={t('Hủy', 'Cancel')} variant="secondary" onPress={() => setSplitVisible(false)} />
+              <AppButton
+                label={t('Tạo hóa đơn phần', 'Create split bills')}
+                loading={splitMutation.isPending}
+                disabled={splitMutation.isPending || !bill?.id || bill.status !== 'UNPAID'}
+                onPress={handleSplitBill}
+                leftIcon={<Scissors size={17} color={colors.white} />}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal
+        visible={Boolean(receipt)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          setReceipt(null)
+          navigation.goBack()
+        }}
+      >
+        {receipt ? (
+          <View style={styles.receiptOverlay}>
+            <View style={styles.receiptCard}>
+              <ScrollView contentContainerStyle={styles.receiptContent}>
+                <Text style={styles.receiptBrand}>ROMS</Text>
+                <Text style={styles.receiptTitle}>{t('HÓA ĐƠN THANH TOÁN', 'PAYMENT RECEIPT')}</Text>
+                <Text style={styles.receiptMeta}>{receipt.bill?.billCode ?? getOrderCode(receipt.order)}</Text>
+                <Text style={styles.receiptMeta}>{getTableLabel(receipt.order)} · {formatOrderDate(receipt.order.createdAt, 'vi')}</Text>
+                <View style={styles.receiptDivider} />
+                {(receipt.bill?.receiptLines?.length ? receipt.bill.receiptLines : receipt.order.items).map((item: any, index: number) => (
+                  <View key={item.id ?? `${receipt.order.id}-${index}`} style={styles.receiptLine}>
+                    <View style={styles.receiptLineCopy}>
+                      <Text style={styles.receiptLineName}>{item.menuItem?.name ?? t('Món ăn', 'Menu item')}</Text>
+                      <Text style={styles.receiptMeta}>{item.quantity} × {formatCurrency(Number(item.unitPrice))}</Text>
+                    </View>
+                    <Text style={styles.receiptLineTotal}>{formatCurrency(Number(item.unitPrice) * Number(item.quantity))}</Text>
+                  </View>
+                ))}
+                <View style={styles.receiptDivider} />
+                <PriceRow label={t('Tạm tính', 'Subtotal')} value={formatCurrency(Number(receipt.bill?.subtotalAmount ?? receipt.order.subtotal))} />
+                {Number(receipt.bill?.discountAmount ?? receipt.order.discountAmount) > 0 ? (
+                  <PriceRow label={t('Giảm giá', 'Discount')} value={`-${formatCurrency(Number(receipt.bill?.discountAmount ?? receipt.order.discountAmount))}`} />
+                ) : null}
+                <View style={styles.receiptTotalRow}>
+                  <Text style={styles.receiptTotalLabel}>{t('Đã thanh toán', 'Paid')}</Text>
+                  <Text style={styles.receiptTotalValue}>{formatCurrency(Number(receipt.bill?.finalAmount ?? receipt.order.totalAmount))}</Text>
+                </View>
+                <Text style={styles.receiptMeta}>{t('Tiền khách đưa', 'Cash received')}: {formatCurrency(Number(receipt.payment.amountPaid ?? 0))}</Text>
+                <Text style={styles.receiptMeta}>{t('Tiền thừa', 'Change')}: {formatCurrency(Number(receipt.payment.changeAmount ?? 0))}</Text>
+                <Text style={styles.receiptSuccess}>{receipt.sessionClosed ? t('ĐÃ THANH TOÁN · ĐÃ ĐÓNG BÀN', 'PAID · SESSION CLOSED') : t('ĐÃ THANH TOÁN', 'PAYMENT SUCCESSFUL')}</Text>
+              </ScrollView>
+              <View style={styles.modalActions}>
+                <AppButton
+                  label={t('In hóa đơn', 'Print receipt')}
+                  variant="secondary"
+                  disabled={Platform.OS !== 'web'}
+                  onPress={handlePrintReceipt}
+                  leftIcon={<Printer size={17} color={colors.brand} />}
+                />
+                <AppButton
+                  label={t('Hoàn tất', 'Done')}
+                  onPress={() => {
+                    setReceipt(null)
+                    navigation.goBack()
+                  }}
+                />
+              </View>
+              {Platform.OS !== 'web' ? <Text style={styles.splitHint}>{t('In từ thiết bị cần cấu hình dịch vụ máy in.', 'Device printing requires a configured printer service.')}</Text> : null}
+            </View>
+          </View>
+        ) : null}
+      </Modal>
 
       {/* MOBILE DRAWER */}
 
@@ -1406,6 +1784,69 @@ const styles = StyleSheet.create({
     gap: 18,
   },
 
+  posColumns: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 14,
+  },
+
+  mobilePosColumns: {
+    gap: 14,
+  },
+
+  queueColumn: {
+    width: 260,
+    flexShrink: 0,
+  },
+
+  detailsColumn: {
+    flex: 1,
+    minWidth: 280,
+    gap: 14,
+  },
+
+  settlementColumn: {
+    width: 360,
+    flexShrink: 0,
+    gap: 14,
+  },
+
+  queueHeading: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+
+  queueCount: {
+    minWidth: 28,
+    height: 28,
+    paddingHorizontal: 8,
+    borderRadius: radius.full,
+    backgroundColor: colors.brand,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  queueCountText: { color: colors.white, fontSize: 12, fontWeight: '900' },
+  queueSearch: { minHeight: 42, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 11, borderRadius: 10, backgroundColor: '#F7F5F2', borderWidth: 1, borderColor: colors.borderWarm },
+  queueSearchInput: { flex: 1, minWidth: 0, paddingVertical: 8, color: colors.text, fontSize: 12, outlineStyle: 'none' } as any,
+  floorFilters: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  floorChip: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: '#F1F3F4', borderWidth: 1, borderColor: 'transparent' },
+  floorChipActive: { backgroundColor: colors.brandSoft, borderColor: colors.brand },
+  floorChipText: { color: colors.textSecondary, fontSize: 10, fontWeight: '700' },
+  floorChipTextActive: { color: colors.brandDark },
+  queueOrder: { padding: 11, gap: 7, borderRadius: 12, borderWidth: 1, borderColor: colors.borderWarm, backgroundColor: colors.white },
+  queueOrderActive: { borderColor: colors.brand, backgroundColor: colors.brandSoft },
+  queueOrderTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 7 },
+  queueOrderBottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 7 },
+  queueTable: { flex: 1, color: colors.text, fontSize: 14, fontWeight: '900' },
+  queueOrderAmount: { color: colors.brandDark, fontSize: 12, fontWeight: '900' },
+  queueOrderMeta: { color: colors.textMuted, fontSize: 10 },
+  queueStatus: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingTop: 5, borderTopWidth: 1, borderTopColor: colors.borderWarm },
+  statusDot: { width: 7, height: 7, borderRadius: radius.full, backgroundColor: colors.brand },
+  queueStatusText: { color: colors.brandDark, fontSize: 9, fontWeight: '700' },
+  queueEmpty: { paddingVertical: 20, color: colors.textMuted, fontSize: 12, textAlign: 'center' },
+
   mobileScrollContent: {
     padding: 15,
     paddingBottom: 32,
@@ -1421,6 +1862,47 @@ const styles = StyleSheet.create({
   bottomSpace: {
     height: 10,
   },
+
+  splitActions: { gap: 8, paddingTop: 11, borderTopWidth: 1, borderTopColor: colors.borderWarm },
+  splitButton: { minHeight: 44, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: colors.brand, backgroundColor: colors.brandSoft, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  splitButtonText: { color: colors.brandDark, fontSize: 12, fontWeight: '800' },
+  splitHint: { color: colors.textMuted, fontSize: 10, lineHeight: 15 },
+  cashPanel: { padding: 12, gap: 10, borderRadius: 12, backgroundColor: '#F7F5F2', borderWidth: 1, borderColor: colors.borderWarm },
+  cashLabel: { color: colors.text, fontSize: 12, fontWeight: '800' },
+  cashInputRow: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  cashInput: { flex: 1, minHeight: 45, paddingHorizontal: 12, borderRadius: 9, borderWidth: 1, borderColor: colors.borderStrong, backgroundColor: colors.white, color: colors.text, fontSize: 16 },
+  cashCurrency: { color: colors.textSecondary, fontSize: 11, fontWeight: '800' },
+  cashSuggestions: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  cashSuggestion: { paddingHorizontal: 10, paddingVertical: 7, borderRadius: 8, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.borderWarm },
+  cashSuggestionText: { color: colors.textSecondary, fontSize: 10, fontWeight: '700' },
+  changeRow: { paddingTop: 7, borderTopWidth: 1, borderTopColor: colors.borderWarm, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  changeLabel: { color: colors.textSecondary, fontSize: 11, fontWeight: '700' },
+  changeValue: { color: colors.brandDark, fontSize: 15, fontWeight: '900' },
+  unsupportedPayment: { padding: 11, borderRadius: 9, backgroundColor: '#F7F5F2', borderWidth: 1, borderColor: colors.borderWarm },
+  unsupportedPaymentText: { color: colors.textSecondary, fontSize: 11, lineHeight: 16 },
+  receiptOverlay: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 18, backgroundColor: 'rgba(17, 17, 17, 0.58)' },
+  splitModal: { width: '100%', maxWidth: 540, padding: 20, gap: 14, borderRadius: 18, backgroundColor: colors.white },
+  modalHeading: { flexDirection: 'row', alignItems: 'center', gap: 11 },
+  modalIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: colors.brandSoft, alignItems: 'center', justifyContent: 'center' },
+  modalHeadingCopy: { flex: 1, gap: 4 },
+  modalTitle: { color: colors.text, fontSize: 17, fontWeight: '900' },
+  modalClose: { width: 34, height: 34, borderRadius: 9, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F1F3F4' },
+  modalDescription: { color: colors.textSecondary, fontSize: 12, lineHeight: 18 },
+  modalActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 9, marginTop: 3 },
+  receiptCard: { width: '100%', maxWidth: 560, maxHeight: '92%', padding: 18, gap: 12, borderRadius: 18, backgroundColor: colors.white },
+  receiptContent: { gap: 9, padding: 5 },
+  receiptBrand: { color: colors.brand, fontSize: 25, fontWeight: '900', letterSpacing: 2, textAlign: 'center' },
+  receiptTitle: { color: colors.text, fontSize: 14, fontWeight: '900', textAlign: 'center' },
+  receiptMeta: { color: colors.textSecondary, fontSize: 11, textAlign: 'center' },
+  receiptDivider: { height: 1, backgroundColor: colors.borderWarm, marginVertical: 5 },
+  receiptLine: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
+  receiptLineCopy: { flex: 1, gap: 4 },
+  receiptLineName: { color: colors.text, fontSize: 12, fontWeight: '700' },
+  receiptLineTotal: { color: colors.text, fontSize: 12, fontWeight: '800' },
+  receiptTotalRow: { paddingTop: 8, borderTopWidth: 1, borderTopColor: colors.borderWarm, flexDirection: 'row', justifyContent: 'space-between' },
+  receiptTotalLabel: { color: colors.text, fontSize: 13, fontWeight: '900' },
+  receiptTotalValue: { color: colors.brandDark, fontSize: 16, fontWeight: '900' },
+  receiptSuccess: { marginTop: 5, color: colors.brandDark, fontSize: 11, fontWeight: '900', textAlign: 'center' },
 
   /* MOBILE HEADER */
 
@@ -1764,10 +2246,24 @@ const styles = StyleSheet.create({
     lineHeight: 15,
   },
 
-  removeCoupon: {
-    color: colors.danger,
-    fontSize: 10,
-    fontWeight: '800',
+  promotionSuggestions: {
+    gap: spacing.sm,
+    marginTop: spacing.sm,
+  },
+
+  promotionSuggestion: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    padding: spacing.sm,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+  },
+
+  promotionSuggestionCopy: {
+    flex: 1,
+    gap: 3,
   },
 
   /* PAYMENT OPTIONS */

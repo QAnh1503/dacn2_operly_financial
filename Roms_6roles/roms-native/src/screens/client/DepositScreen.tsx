@@ -13,19 +13,14 @@ import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
-  CreditCard,
-  QrCode,
-  ShieldCheck,
 } from 'lucide-react-native'
 
 import { reservationService } from '@/services/modules/reservationService'
 import { useCartStore } from '@/stores/cartStore'
 import { useClientLocale } from '@/contexts/ClientLocaleContext'
 import { useAuth } from '@/hooks/useAuth'
-import type { CreateReservationPayload } from '@/types/reservation.types'
+import { formatCustomerUSD } from '@/utils/formatCustomerUSD'
 import { ROUTES } from '@/constants/routes'
-
-type PaymentMethod = 'vietqr' | 'momo' | 'card'
 
 interface BookingData {
   partySize?: number
@@ -49,7 +44,7 @@ interface BookingData {
   }>
 }
 
-const formatPrice = (value: number) => `$${value.toFixed(2)}`
+const formatPrice = (value: number) => formatCustomerUSD(value)
 
 export default function DepositScreen() {
   const navigation = useNavigation<any>()
@@ -64,9 +59,6 @@ export default function DepositScreen() {
     ?? route.params
     ?? {}
 
-  const [paymentMethod, setPaymentMethod] =
-    useState<PaymentMethod>('vietqr')
-
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
 
@@ -75,7 +67,7 @@ export default function DepositScreen() {
 
   const depositAmount = useMemo(
     () =>
-      preOrderTotal >= 50
+      preOrderTotal > 1_250_000
         ? Number((preOrderTotal * 0.3).toFixed(2))
         : 0,
     [preOrderTotal],
@@ -154,6 +146,14 @@ export default function DepositScreen() {
 
   const handleConfirmReservation = async () => {
     if (isSubmitting) return
+
+    if (depositAmount > 0) {
+      setErrorMessage(t(
+        'Thanh toán tiền cọc chưa được cấu hình. Chưa có khoản thanh toán nào được ghi nhận.',
+        'Deposit payment is not configured. No payment has been recorded.',
+      ))
+      return
+    }
 
     const guestName = getGuestName()
     const guestPhone = getGuestPhone()
@@ -307,8 +307,8 @@ export default function DepositScreen() {
                 'Complete your deposit to confirm your table reservation at ROMS Restaurant.',
               )
             : t(
-                'Không cần đặt cọc cho đơn dưới $50. Xác nhận để hoàn tất đặt chỗ.',
-                'No deposit required for orders under $50. Confirm to complete your reservation.',
+                'Đơn đặt trước từ $50.00 trở xuống không cần đặt cọc (tỷ giá hiển thị cố định: 25.000 VND/USD).',
+                'Pre-orders of $50.00 or less need no deposit (fixed display rate: 25,000 VND/USD).',
               )}
         </Text>
       </View>
@@ -413,12 +413,12 @@ export default function DepositScreen() {
           </Text>
         </View>
 
-        {preOrderTotal < 50 && (
+        {preOrderTotal <= 50 && (
           <Text style={styles.depositHint}>
             *{' '}
             {t(
-              'Đơn gọi món dưới $50 không yêu cầu đặt cọc trước.',
-              'Pre-orders under $50 do not require a deposit.',
+              'Đơn đặt trước từ $50.00 trở xuống không yêu cầu đặt cọc (tỷ giá hiển thị cố định: 25.000 VND/USD).',
+              'Pre-orders of $50.00 or less need no deposit (fixed display rate: 25,000 VND/USD).',
             )}
           </Text>
         )}
@@ -430,82 +430,24 @@ export default function DepositScreen() {
           <>
             <Text style={styles.cardTitle}>
               {t(
-                'Phương thức thanh toán cọc',
-                'Deposit Payment Methods',
+                'Chưa thể thanh toán tiền cọc',
+                'Deposit payment is unavailable',
               )}
             </Text>
 
             <View style={styles.divider} />
-
-            {/* VIETQR */}
-            <PaymentOption
-              selected={paymentMethod === 'vietqr'}
-              onPress={() => setPaymentMethod('vietqr')}
-              icon={<QrCode size={24} color="#F97316" />}
-              title={t(
-                'Chuyển khoản VietQR',
-                'Transfer via QR Code (VietQR)',
-              )}
-              description={t(
-                'Quét mã QR để thanh toán',
-                'Scan QR code to pay',
-              )}
-            />
-
-            {/* MOMO */}
-            <PaymentOption
-              selected={paymentMethod === 'momo'}
-              onPress={() => setPaymentMethod('momo')}
-              icon={<CreditCard size={24} color="#DB2777" />}
-              title="Ví điện tử MoMo / ZaloPay"
-              description={t(
-                'Thanh toán qua ví điện tử',
-                'Pay via digital wallet',
-              )}
-            />
-
-            {/* CARD */}
-            <PaymentOption
-              selected={paymentMethod === 'card'}
-              onPress={() => setPaymentMethod('card')}
-              icon={<CreditCard size={24} color="#57534E" />}
-              title={t('Thẻ ngân hàng', 'Bank Card')}
-              description={t(
-                'Thanh toán bằng thẻ',
-                'Pay with bank card',
-              )}
-            />
-
-            <Pressable
-              onPress={handleConfirmReservation}
-              disabled={isSubmitting}
-              style={({ pressed }) => [
-                styles.confirmButton,
-                pressed && styles.pressed,
-                isSubmitting && styles.disabledButton,
-              ]}
-            >
-              {isSubmitting ? (
-                <>
-                  <ActivityIndicator color="#FFFFFF" size="small" />
-                  <Text style={styles.confirmButtonText}>
-                    {t(
-                      'Đang xử lý đặt bàn...',
-                      'Processing reservation...',
-                    )}
-                  </Text>
-                </>
-              ) : (
-                <>
-                  <ShieldCheck size={19} color="#FFFFFF" />
-                  <Text style={styles.confirmButtonText}>
-                    {t(
-                      `Xác nhận & Cọc $${depositAmount.toFixed(2)}`,
-                      `Confirm Payment $${depositAmount.toFixed(2)}`,
-                    )}
-                  </Text>
-                </>
-              )}
+            <View style={styles.providerWarning}>
+              <AlertCircle size={20} color="#B45309" />
+              <Text style={styles.providerWarningText}>
+                {t(
+                  'Chưa có cổng thanh toán hoặc QR giao dịch thật. Vui lòng thử lại sau khi nhà hàng cấu hình nhà cung cấp.',
+                  'No payment provider or transaction QR is configured. Try again after the restaurant configures a provider.',
+                )}
+              </Text>
+            </View>
+            <Pressable onPress={handleGoBack} style={styles.backButton}>
+              <ArrowLeft size={17} color="#78716C" />
+              <Text style={styles.backButtonText}>{t('Quay lại chỉnh sửa', 'Back to reservation')}</Text>
             </Pressable>
           </>
         ) : (
@@ -586,48 +528,6 @@ function SummaryRow({
         {value}
       </Text>
     </View>
-  )
-}
-
-// PAYMENT OPTION
-function PaymentOption({
-  selected,
-  onPress,
-  icon,
-  title,
-  description,
-}: {
-  selected: boolean
-  onPress: () => void
-  icon: React.ReactNode
-  title: string
-  description: string
-}) {
-  return (
-    <Pressable
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.paymentOption,
-        selected && styles.paymentOptionSelected,
-        pressed && styles.pressed,
-      ]}
-    >
-      {icon}
-
-      <View style={styles.paymentInfo}>
-        <Text style={styles.paymentTitle}>{title}</Text>
-        <Text style={styles.paymentDescription}>{description}</Text>
-      </View>
-
-      <View
-        style={[
-          styles.radioOuter,
-          selected && styles.radioOuterSelected,
-        ]}
-      >
-        {selected && <View style={styles.radioInner} />}
-      </View>
-    </Pressable>
   )
 }
 
@@ -796,73 +696,21 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
 
-  // Payment
-  paymentOption: {
+  providerWarning: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
+    alignItems: 'flex-start',
+    gap: 10,
     padding: 14,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: '#E7E5E4',
-    borderRadius: 16,
-    backgroundColor: '#FFFFFF',
-  },
-  paymentOptionSelected: {
-    borderColor: '#F97316',
-    backgroundColor: '#FFF7ED',
-  },
-  paymentInfo: {
-    flex: 1,
-    gap: 5,
-  },
-  paymentTitle: {
-    color: '#292524',
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  paymentDescription: {
-    color: '#A8A29E',
-    fontSize: 10,
-  },
-  radioOuter: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    borderWidth: 1.5,
-    borderColor: '#D6D3D1',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  radioOuterSelected: {
-    borderColor: '#F97316',
-  },
-  radioInner: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: '#F97316',
-  },
-
-  // Confirm
-  confirmButton: {
-    minHeight: 51,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 9,
-    padding: 14,
-    marginTop: 10,
     borderRadius: 12,
-    backgroundColor: '#F97316',
-    elevation: 3,
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    backgroundColor: '#FFFBEB',
   },
-  confirmButtonText: {
-    flexShrink: 1,
-    color: '#FFFFFF',
+  providerWarningText: {
+    flex: 1,
+    color: '#92400E',
     fontSize: 12,
-    fontWeight: '900',
-    textAlign: 'center',
+    lineHeight: 19,
   },
   disabledButton: {
     opacity: 0.6,

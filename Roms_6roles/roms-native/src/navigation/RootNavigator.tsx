@@ -4,8 +4,9 @@ import {
   View,
 } from 'react-native'
 import { useAuthStore } from '@/stores/authStore'
-import { MANAGER_ROLES, UserRole } from '@/constants/roles'
+import { UserRole } from '@/constants/roles'
 import AuthNavigator from '@/navigation/AuthNavigator'
+import AdminNavigator from '@/navigation/AdminNavigator'
 import ManagerNavigator from '@/navigation/ManagerNavigator'
 import CashierNavigator from '@/navigation/CashierNavigator'
 import KitchenNavigator from '@/navigation/KitchenNavigator'
@@ -30,7 +31,11 @@ export default function RootNavigator() {
     return <AuthNavigator />
   }
 
-  if (MANAGER_ROLES.includes(user.role)) {
+  if (user.role === UserRole.ADMIN) {
+    return <AdminNavigator />
+  }
+
+  if (user.role === UserRole.MANAGER) {
     return <ManagerNavigator />
   }
 

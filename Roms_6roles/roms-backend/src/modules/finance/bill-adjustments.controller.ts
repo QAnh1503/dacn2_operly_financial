@@ -31,6 +31,13 @@ export class BillAdjustmentsController {
     return this.adjustments.promotion(id, dto.code, actor);
   }
 
+  @Get('sessions/:sessionId/eligible-promotions')
+  @Roles(RoleName.CASHIER)
+  @RequirePermissions('BILL_CREATE')
+  eligiblePromotions(@Param('sessionId', ParseUUIDPipe) sessionId: string, @CurrentUser() actor: AuthenticatedUser) {
+    return this.adjustments.eligiblePromotions(sessionId, actor);
+  }
+
   @Post('bills/:id/discount-requests')
   @Roles(RoleName.CASHIER)
   @RequirePermissions('BILL_CREATE')

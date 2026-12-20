@@ -52,6 +52,20 @@ export class PublicCatalogController {
   }
 }
 
+@ApiTags('Kitchen Catalog')
+@ApiBearerAuth('JWT-auth')
+@UseGuards(JwtAuthGuard, PermissionGuard)
+@Controller('api/v1/catalog/staff')
+export class KitchenCatalogController {
+  constructor(private readonly catalog: CatalogService) {}
+
+  @Get('menu-items')
+  @RequirePermissions('MENU_VIEW')
+  listMenuItems(@Query() query: CatalogQueryDto) {
+    return this.catalog.listKitchenMenu(query);
+  }
+}
+
 @ApiTags('Catalog Management')
 @ApiBearerAuth('JWT-auth')
 @UseGuards(JwtAuthGuard, PermissionGuard)

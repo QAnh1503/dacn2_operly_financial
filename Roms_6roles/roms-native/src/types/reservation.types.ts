@@ -5,8 +5,8 @@ export type ReservationStatus = 'PENDING' | 'CONFIRMED' | 'COMPLETED' | 'CANCELL
 export type DepositStatus = 'PENDING' | 'PAID' | 'REFUNDED'
 
 export interface ReservationItem {
-  id: string
-  reservationId: string
+  id?: string
+  reservationId?: string
   menuItemId: string
   quantity: number
   unitPrice: number | string

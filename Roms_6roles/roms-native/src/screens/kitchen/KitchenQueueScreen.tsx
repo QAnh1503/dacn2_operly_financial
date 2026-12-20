@@ -1,5 +1,5 @@
 
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { orderService } from '@/services/modules/orderService'
 import {
@@ -41,14 +41,14 @@ import ChefSidebar from '@/components/kitchen/ChefSidebar'
  * TYPES
  * ========================================================= */
 
-export type Station = 'Grill' | 'Sauté' | 'Garde Manger' | 'All'
+export type Station = string
 export type OrderStatus = 'incoming' | 'in_progress' | 'window'
 
 export interface OrderItem {
   id: string
   name: string
   quantity: number
-  station: 'Grill' | 'Sauté' | 'Garde Manger'
+  station: string
   status: 'pending' | 'cooking' | 'done'
   modifier?: string
   notes?: string[]
@@ -92,131 +92,12 @@ const COLORS = {
   orange: '#F97316',
 }
 
-/* =========================================================
- * SAMPLE DATA
- * ========================================================= */
-
-const INITIAL_ORDERS: TicketOrder[] = [
-  {
-    id: 't-1',
-    orderNumber: '#8492',
-    table: 'TABLE 12',
-    server: 'Mia',
-    elapsedTime: '02:15',
-    status: 'incoming',
-    items: [
-      {
-        id: 'i-1',
-        name: 'Wagyu Ribeye',
-        quantity: 1,
-        station: 'Grill',
-        status: 'pending',
-        modifier: 'MR (Med Rare)',
-        notes: ['- No Asparagus', '+ Sub Pommes Frites'],
-      },
-      {
-        id: 'i-2',
-        name: 'Scallop Crudo',
-        quantity: 1,
-        station: 'Garde Manger',
-        status: 'pending',
-        allergy: 'ALLERGY: Nuts',
-      },
-    ],
-  },
-  {
-    id: 't-2',
-    orderNumber: '#8493',
-    table: 'TABLE 4',
-    server: 'David',
-    elapsedTime: '00:45',
-    status: 'incoming',
-    items: [
-      {
-        id: 'i-3',
-        name: 'Truffle Risotto',
-        quantity: 2,
-        station: 'Sauté',
-        status: 'pending',
-      },
-    ],
-  },
-  {
-    id: 't-3',
-    orderNumber: '#8488',
-    table: 'TABLE 8',
-    isVIP: true,
-    server: 'Elena',
-    elapsedTime: '18:30',
-    isOverdue: true,
-    status: 'in_progress',
-    items: [
-      {
-        id: 'i-4',
-        name: 'Oysters (Dozen)',
-        quantity: 1,
-        station: 'Garde Manger',
-        status: 'done',
-      },
-      {
-        id: 'i-5',
-        name: 'Duck Breast',
-        quantity: 1,
-        station: 'Sauté',
-        status: 'cooking',
-        progressPercent: 70,
-      },
-    ],
-  },
-  {
-    id: 't-4',
-    orderNumber: '#8490',
-    table: 'TABLE 22',
-    server: 'James',
-    elapsedTime: '08:12',
-    status: 'in_progress',
-    items: [
-      {
-        id: 'i-6',
-        name: 'Branzino Whole',
-        quantity: 2,
-        station: 'Grill',
-        status: 'cooking',
-        progressPercent: 45,
-      },
-    ],
-  },
-  {
-    id: 't-5',
-    orderNumber: '#8485',
-    table: 'BAR 3',
-    server: 'Alex',
-    elapsedTime: '14:20',
-    status: 'window',
-    items: [
-      {
-        id: 'i-7',
-        name: 'Artisan Cheese Board',
-        quantity: 1,
-        station: 'Garde Manger',
-        status: 'done',
-      },
-      {
-        id: 'i-8',
-        name: 'House Focaccia',
-        quantity: 1,
-        station: 'Garde Manger',
-        status: 'done',
-      },
-    ],
-  },
-]
-
 const STATIONS: Station[] = [
   'All',
   'Grill',
   'Sauté',
   'Garde Manger',
+  'Unassigned',
 ]
 
 const STATUS_LABELS: Record<OrderStatus, string> = {
@@ -242,18 +123,16 @@ export default function KitchenQueueScreen() {
     refetchInterval: 10000,
   })
 
-  const [orders, setOrders] = useState<TicketOrder[]>([])
-
-  useEffect(() => {
-    if (!Array.isArray(queueQuery.data)) return
-    const mapped: TicketOrder[] = queueQuery.data.map((o: any) => {
+  const orders = useMemo<TicketOrder[]>(() => {
+    if (!Array.isArray(queueQuery.data)) return []
+    return queueQuery.data.map((o: any) => {
       const items: OrderItem[] = (o.orderItems ?? []).map((it: any) => {
         const st = it.itemStatus === 'COOKING' ? 'cooking' : it.itemStatus === 'READY' ? 'done' : 'pending'
         return {
           id: it.id,
           name: it.menuItem?.name ?? 'Menu Item',
           quantity: Number(it.quantity ?? 1),
-          station: 'Grill',
+          station: it.menuItem?.station ?? 'Unassigned',
           status: st,
           notes: it.notes ? [it.notes] : undefined,
           progressPercent: st === 'done' ? 100 : st === 'cooking' ? 50 : 0,
@@ -262,20 +141,21 @@ export default function KitchenQueueScreen() {
       const allDone = items.length > 0 && items.every((i) => i.status === 'done')
       const anyCooking = items.some((i) => i.status === 'cooking')
       const status: OrderStatus = allDone ? 'window' : anyCooking ? 'in_progress' : 'incoming'
-      const elapsedMin = o.createdAt ? Math.max(0, Math.floor((Date.now() - new Date(o.createdAt).getTime()) / 60000)) : 0
+      const elapsedMin = o.createdAt
+        ? Math.max(0, Math.floor((queueQuery.dataUpdatedAt - new Date(o.createdAt).getTime()) / 60000))
+        : 0
       return {
         id: o.id,
         orderNumber: o.orderCode ?? o.id.slice(0, 6),
         table: o.session?.table?.tableNumber ? `TABLE ${o.session.table.tableNumber}` : 'TABLE --',
-        server: 'Staff',
+        server: o.createdBy?.fullName ?? '—',
         elapsedTime: `${String(elapsedMin).padStart(2, '0')}:00`,
         isOverdue: elapsedMin > 15,
         status,
         items,
       }
     })
-    setOrders(mapped)
-  }, [queueQuery.data])
+  }, [queueQuery.data, queueQuery.dataUpdatedAt])
   const [selectedStation, setSelectedStation] = useState<Station>('All')
   const [isExpediterActive, setIsExpediterActive] = useState(true)
   const [searchText, setSearchText] = useState('')
@@ -342,9 +222,7 @@ export default function KitchenQueueScreen() {
     const routes: Record<string, string> = {
       dashboard: 'KitchenDashboard',
       queue: 'KitchenQueue',
-      menu: 'ChefMenuManagement',
-      inventory: 'KitchenInventory',
-      analytics: 'ChefAIAnalytics',
+      menuInventory: 'KitchenMenuInventory',
     }
 
     const routeName = routes[key]
@@ -360,21 +238,6 @@ export default function KitchenQueueScreen() {
 
   const handleFireOrder = async (orderId: string) => {
     const target = orders.find((o) => o.id === orderId)
-    setOrders((previous) =>
-      previous.map((order) =>
-        order.id === orderId
-          ? {
-              ...order,
-              status: 'in_progress',
-              items: order.items.map((item) => ({
-                ...item,
-                status: 'cooking',
-                progressPercent: 20,
-              })),
-            }
-          : order,
-      ),
-    )
     setActiveTab('in_progress')
     if (target) {
       await Promise.allSettled(
@@ -386,21 +249,6 @@ export default function KitchenQueueScreen() {
 
   const handleMarkReady = async (orderId: string) => {
     const target = orders.find((o) => o.id === orderId)
-    setOrders((previous) =>
-      previous.map((order) =>
-        order.id === orderId
-          ? {
-              ...order,
-              status: 'window',
-              items: order.items.map((item) => ({
-                ...item,
-                status: 'done',
-                progressPercent: 100,
-              })),
-            }
-          : order,
-      ),
-    )
     setActiveTab('window')
     if (target) {
       await Promise.allSettled(
@@ -418,11 +266,10 @@ export default function KitchenQueueScreen() {
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Confirm',
-          onPress: () => {
-            setOrders((previous) =>
-              previous.filter((order) => order.id !== orderId),
-            )
-          },
+          onPress: () => Alert.alert(
+            'Runner handoff unavailable',
+            'Runner handoff is not connected to a backend operation yet.',
+          ),
         },
       ],
     )

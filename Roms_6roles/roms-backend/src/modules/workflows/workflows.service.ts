@@ -35,7 +35,7 @@ export function reservationInstant(input: string) {
 
 export function requiredDeposit(total: Prisma.Decimal) {
   if (total.lt(0) || !total.isFinite()) throw new UnprocessableEntityException('Invalid pre-order amount');
-  const amount = total.gt(300000) ? total.div(2) : new Prisma.Decimal(0);
+  const amount = total.gt(1250000) ? total.mul('0.30') : new Prisma.Decimal(0);
   if (amount.decimalPlaces() > 2 || amount.gt('9999999999.99')) {
     throw new UnprocessableEntityException('Exact deposit cannot be represented');
   }
@@ -46,6 +46,39 @@ function depositReview(status: string) {
   if (status === 'PAID') return 'UNLINKED_PAID';
   if (status === 'REFUNDED') return 'UNLINKED_REFUND';
   return null;
+}
+
+type PreOrderAuditLine = {
+  menuItemId: string;
+  menuItemName?: string;
+  quantity: number;
+  unitPrice: string;
+};
+
+function reservationPreOrderDetails(value: Prisma.JsonValue | null) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return { lines: [] as PreOrderAuditLine[], total: '0.00' };
+  }
+  const fields = value as Prisma.JsonObject;
+  const lines = Array.isArray(fields.preOrderItems)
+    ? fields.preOrderItems.flatMap((value): PreOrderAuditLine[] => {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
+        const line = value as Prisma.JsonObject;
+        if (typeof line.menuItemId !== 'string' ||
+            typeof line.quantity !== 'number' ||
+            typeof line.unitPrice !== 'string') return [];
+        return [{
+          menuItemId: line.menuItemId,
+          ...(typeof line.menuItemName === 'string' ? { menuItemName: line.menuItemName } : {}),
+          quantity: line.quantity,
+          unitPrice: line.unitPrice,
+        }];
+      })
+    : [];
+  return {
+    lines,
+    total: typeof fields.preOrderTotal === 'string' ? fields.preOrderTotal : '0.00',
+  };
 }
 
 @Injectable()
@@ -233,19 +266,25 @@ export class WorkflowsService {
       const items = dto.preOrderItems ?? [];
       const ids = items.map(i => i.menuItemId.toLowerCase());
       const menu = ids.length ? await tx.menuItem.findMany({
-        where: { id: { in: ids }, isAvailable: true, category: { isActive: true } }, select: { id: true, price: true },
+        where: { id: { in: ids }, isAvailable: true, category: { isActive: true } }, select: { id: true, name: true, price: true },
       }) : [];
-      const prices = new Map(menu.map(item => [item.id, item.price]));
+      const prices = new Map(menu.map(item => [item.id, item]));
       let total = new Prisma.Decimal(0);
       const lines = items.map(line => {
         assertNumber(line.quantity, 1, 2147483647);
-        const price = prices.get(line.menuItemId.toLowerCase());
-        if (!price || price.lt(0) || !Number.isSafeInteger(line.quantity) || line.quantity < 1) {
+        const menuItem = prices.get(line.menuItemId.toLowerCase());
+        if (!menuItem || menuItem.price.lt(0) || !Number.isSafeInteger(line.quantity) || line.quantity < 1) {
           throw new UnprocessableEntityException('Invalid or unavailable pre-order item');
         }
+        const price = menuItem.price;
         assertMoney(price);
         total = total.plus(price.mul(line.quantity));
-        return { menuItemId: line.menuItemId, quantity: line.quantity, unitPrice: price.toFixed(2) };
+        return {
+          menuItemId: line.menuItemId,
+          menuItemName: menuItem.name,
+          quantity: line.quantity,
+          unitPrice: price.toFixed(2),
+        };
       });
       assertMoney(total);
       const depositAmount = requiredDeposit(total);
@@ -276,7 +315,90 @@ export class WorkflowsService {
         partySize: reservation.partySize, reservationTime: reservation.reservationTime.toISOString(), status: reservation.status,
         preOrderItems: lines, preOrderTotal: total.toFixed(2), requiredDeposit: depositAmount.toFixed(2),
       } } });
-      return reservation;
+      return {
+        ...reservation,
+        preOrderTotal: total.toFixed(2),
+        reservationItems: lines.map(line => ({
+          reservationId: reservation.id,
+          menuItemId: line.menuItemId,
+          quantity: line.quantity,
+          unitPrice: line.unitPrice,
+          menuItem: { id: line.menuItemId, name: line.menuItemName, price: line.unitPrice },
+        })),
+      };
+    });
+  }
+
+  async getReservation(id: string, user: AuthenticatedUser) {
+    const where: Prisma.ReservationWhereInput = {
+      id,
+      ...(user.role === RoleName.CUSTOMER ? { customerId: user.userId } : {}),
+      ...(user.role === RoleName.WAITER ? {
+        table: { waiterAssignments: { some: { waiterId: user.userId, endedAt: null } } },
+      } : {}),
+    };
+    const row = await this.prisma.reservation.findFirst({
+      where,
+      select: {
+        id: true,
+        customerId: true,
+        guestName: true,
+        guestPhone: true,
+        partySize: true,
+        reservationTime: true,
+        specialRequest: true,
+        tableId: true,
+        status: true,
+        depositAmount: true,
+        depositStatus: true,
+        createdAt: true,
+      },
+    });
+    if (!row) throw new NotFoundException('Reservation not found');
+    const [reservation] = await this.attachReservationPreOrders([row]);
+    return user.role === RoleName.MANAGER
+      ? { ...reservation, depositReview: depositReview(reservation.depositStatus) }
+      : reservation;
+  }
+
+  private async attachReservationPreOrders<T extends { id: string }>(rows: T[]) {
+    if (!rows.length) return [];
+    const reservationIds = rows.map(row => row.id).filter(Boolean);
+    if (!reservationIds.length) return rows;
+    const events = await this.prisma.auditLog.findMany({
+      where: { entityName: 'reservations', entityId: { in: reservationIds }, action: 'RESERVATION_CREATED' },
+      select: { entityId: true, newValues: true },
+    });
+    const detailByReservation = new Map(events.map(event => [event.entityId, reservationPreOrderDetails(event.newValues)]));
+    const menuIds = [...new Set([...detailByReservation.values()].flatMap(detail => detail.lines.map(line => line.menuItemId)))];
+    const menuItems = menuIds.length ? await this.prisma.menuItem.findMany({
+      where: { id: { in: menuIds } },
+      select: { id: true, name: true, price: true, imageUrl: true, description: true },
+    }) : [];
+    const menuById = new Map(menuItems.map(item => [item.id, item]));
+    return rows.map(row => {
+      const details = detailByReservation.get(row.id);
+      if (!details) return row;
+      return {
+        ...row,
+        preOrderTotal: details.total,
+        reservationItems: details.lines.map(line => {
+          const menuItem = menuById.get(line.menuItemId);
+          return {
+            reservationId: row.id,
+            menuItemId: line.menuItemId,
+            quantity: line.quantity,
+            unitPrice: line.unitPrice,
+            menuItem: {
+              id: line.menuItemId,
+              name: line.menuItemName ?? menuItem?.name ?? 'Unavailable item',
+              price: line.unitPrice,
+              imageUrl: menuItem?.imageUrl ?? null,
+              description: menuItem?.description ?? null,
+            },
+          };
+        }),
+      };
     });
   }
 
@@ -308,9 +430,10 @@ export class WorkflowsService {
         createdAt: true,
       },
     });
-    if (user.role !== RoleName.MANAGER) return rows;
+    const reservations = await this.attachReservationPreOrders(rows);
+    if (user.role !== RoleName.MANAGER) return reservations;
     // All persisted payments currently have a mandatory bill owner.
-    return rows.map(row => ({ ...row, depositReview: depositReview(row.depositStatus) }));
+    return reservations.map(row => ({ ...row, depositReview: depositReview(row.depositStatus) }));
   }
 
   async cancelReservation(id: string, user: AuthenticatedUser) {

@@ -26,6 +26,7 @@ import {
 import { useCartStore } from '@/stores/cartStore'
 import { menuService } from '@/services/modules/menuService'
 import { queryKeys } from '@/constants/queryKeys'
+import { formatCustomerUSD } from '@/utils/formatCustomerUSD'
 
 const COLORS = {
   background: '#FFFAF2',
@@ -257,7 +258,7 @@ export default function DishDetailScreen() {
             </Text>
 
             <Text style={styles.price}>
-              ${Number(dish.price).toFixed(2)}
+              {formatCustomerUSD(Number(dish.price))}
             </Text>
 
             <Text style={styles.description}>
@@ -407,7 +408,7 @@ export default function DishDetailScreen() {
                   </Text>
 
                   <Text style={styles.relatedPrice}>
-                    ${Number(item.price).toFixed(2)}
+                    {formatCustomerUSD(Number(item.price))}
                   </Text>
                 </Pressable>
               ))}

@@ -13,6 +13,21 @@ function toList<T>(payload: unknown): T[] {
 }
 
 export const menuService = {
+  getKitchenPage: (params?: { page?: number; pageSize?: number; search?: string; categoryId?: string }) =>
+    apiClient.get<{
+      data: Array<{
+        id: string
+        name: string
+        description: string | null
+        price: number | string
+        imageUrl: string | null
+        isAvailable: boolean
+        updatedAt: string
+        category: { id: string; name: string; isActive: boolean }
+      }>
+      pagination: { page: number; pageSize: number; total: number; pageCount: number }
+    }>('/catalog/staff/menu-items', { params }).then((r) => r.data),
+
   getAll: () =>
     apiClient.get<unknown>('/catalog/menu-items?pageSize=100').then((r) => toList<MenuItem>(r.data)),
 

@@ -13,12 +13,6 @@ import {
   ChefHat,
   LayoutDashboard,
   Layers,
-  UtensilsCrossed,
-  Archive,
-  LineChart,
-  Users,
-  Settings,
-  Lock,
   LogOut,
   X,
   ChevronRight,
@@ -53,41 +47,20 @@ const navigationItems: NavItem[] = [
     icon: Layers,
   },
   {
-    key: 'menu',
-    label: 'Menu Management',
-    icon: UtensilsCrossed,
-  },
-  {
-    key: 'inventory',
-    label: 'Inventory',
-    icon: Archive,
-  },
-  {
-    key: 'analytics',
-    label: 'AI Analytics',
-    icon: LineChart,
-  },
-]
-
-const administrationItems = [
-  {
-    label: 'Staff Management',
-    icon: Users,
-  },
-  {
-    label: 'System Configuration',
-    icon: Settings,
+    key: 'menuInventory',
+    label: 'Menu & Inventory',
+    icon: ChefHat,
   },
 ]
 
 export default function ChefSidebar({
   activeKey = 'dashboard',
-  chefName = 'Chef One',
-  chefRole = 'Executive Chef',
+  chefName,
+  chefRole,
   onNavigate,
   onClose,
 }: Props) {
-  const { logout } = useAuth()
+  const { logout, user } = useAuth()
 
   const [loggingOut, setLoggingOut] = useState(false)
 
@@ -208,50 +181,6 @@ export default function ChefSidebar({
           })}
         </View>
 
-        {/* ADMINISTRATION */}
-        <Text style={[styles.sectionTitle, styles.adminTitle]}>
-          ADMINISTRATION
-        </Text>
-
-        <View style={styles.navigationList}>
-          {administrationItems.map((item) => {
-            const Icon = item.icon
-
-            return (
-              <View
-                key={item.label}
-                style={styles.lockedItem}
-              >
-                <View style={styles.lockedIcon}>
-                  <Icon size={18} color="#64748B" />
-                </View>
-
-                <Text style={styles.lockedLabel}>
-                  {item.label}
-                </Text>
-
-                <Lock size={13} color="#64748B" />
-              </View>
-            )
-          })}
-        </View>
-
-        {/* WORKSPACE CARD */}
-        <View style={styles.workspaceCard}>
-          <View style={styles.workspaceIcon}>
-            <ChefHat size={18} color="#FDBA74" />
-          </View>
-
-          <View style={styles.workspaceInfo}>
-            <Text style={styles.workspaceTitle}>
-              Kitchen Workspace
-            </Text>
-
-            <Text style={styles.workspaceDescription}>
-              Manage kitchen operations
-            </Text>
-          </View>
-        </View>
       </ScrollView>
 
       {/* FIXED BOTTOM PROFILE */}
@@ -266,14 +195,14 @@ export default function ChefSidebar({
               style={styles.chefName}
               numberOfLines={1}
             >
-              {chefName}
+              {chefName ?? user?.fullName ?? 'Chef'}
             </Text>
 
             <Text
               style={styles.chefRole}
               numberOfLines={1}
             >
-              {chefRole}
+              {chefRole ?? 'Chef'}
             </Text>
           </View>
 
@@ -433,70 +362,6 @@ const styles = StyleSheet.create({
   navLabelActive: {
     color: '#FFFFFF',
     fontWeight: '800',
-  },
-
-  adminTitle: {
-    marginTop: 28,
-    marginBottom: 11,
-  },
-
-  lockedItem: {
-    minHeight: 43,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 9,
-  },
-
-  lockedIcon: {
-    width: 31,
-    alignItems: 'center',
-  },
-
-  lockedLabel: {
-    flex: 1,
-    minWidth: 0,
-    color: '#64748B',
-    fontSize: 11,
-    fontWeight: '600',
-  },
-
-  workspaceCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    padding: 11,
-    marginTop: 26,
-    borderRadius: 12,
-    backgroundColor: '#1F2937',
-    borderWidth: 1,
-    borderColor: '#374151',
-  },
-
-  workspaceIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    backgroundColor: '#431407',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-
-  workspaceInfo: {
-    flex: 1,
-    minWidth: 0,
-  },
-
-  workspaceTitle: {
-    color: '#F8FAFC',
-    fontSize: 10,
-    fontWeight: '800',
-  },
-
-  workspaceDescription: {
-    color: '#9CA3AF',
-    fontSize: 9,
-    marginTop: 4,
   },
 
   bottomSection: {

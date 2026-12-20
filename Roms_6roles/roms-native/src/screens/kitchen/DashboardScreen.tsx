@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { orderService } from '@/services/modules/orderService'
+import { inventoryService } from '@/services/modules/inventoryService'
 import {
   Alert,
   Pressable,
@@ -18,8 +19,6 @@ import {
   Bell,
   SlidersHorizontal,
   Clock,
-  Flame,
-  Soup,
   ChefHat,
   AlertTriangle,
   Package,
@@ -39,23 +38,11 @@ import ChefSidebar from '@/components/kitchen/ChefSidebar'
  * TYPES
  * ========================================================= */
 
-type StationStatus = 'High Load' | 'Moderate' | 'Normal'
-
-interface Station {
-  id: string
-  name: string
-  activeItems: number
-  pendingItems: number
-  load: number
-  status: StationStatus
-  icon: React.ComponentType<any>
-}
-
 interface TicketItem {
   id: string
   name: string
   quantity: number
-  status: 'completed' | 'pending'
+  status: 'completed' | 'in_progress' | 'pending'
   note?: string
 }
 
@@ -67,105 +54,6 @@ interface Ticket {
   items: TicketItem[]
   allergy?: string
 }
-
-/* =========================================================
- * SAMPLE DATA
- * ========================================================= */
-
-const STATIONS: Station[] = [
-  {
-    id: 'grill',
-    name: 'Grill Station',
-    activeItems: 12,
-    pendingItems: 4,
-    load: 80,
-    status: 'High Load',
-    icon: Flame,
-  },
-  {
-    id: 'saute',
-    name: 'Sauté Station',
-    activeItems: 8,
-    pendingItems: 2,
-    load: 50,
-    status: 'Moderate',
-    icon: Soup,
-  },
-  {
-    id: 'prep',
-    name: 'Prep Station',
-    activeItems: 5,
-    pendingItems: 8,
-    load: 25,
-    status: 'Normal',
-    icon: ChefHat,
-  },
-]
-
-const TICKETS: Ticket[] = [
-  {
-    id: '1042',
-    table: 'Table 08',
-    elapsed: '18m',
-    priority: 'urgent',
-    allergy: 'Shellfish (Guest 3 only)',
-    items: [
-      {
-        id: '1',
-        name: 'Wagyu Ribeye',
-        quantity: 2,
-        status: 'completed',
-        note: 'MR (Medium Rare)',
-      },
-      {
-        id: '2',
-        name: 'Truffle Risotto',
-        quantity: 1,
-        status: 'pending',
-      },
-      {
-        id: '3',
-        name: 'Lobster Thermidor',
-        quantity: 1,
-        status: 'pending',
-      },
-    ],
-  },
-  {
-    id: '1043',
-    table: 'Table 14',
-    elapsed: '8m',
-    priority: 'normal',
-    items: [
-      {
-        id: '4',
-        name: "Chef's Tasting Menu",
-        quantity: 4,
-        status: 'pending',
-      },
-    ],
-  },
-  {
-    id: '1044',
-    table: 'Bar 02',
-    elapsed: '2m',
-    priority: 'low',
-    items: [
-      {
-        id: '5',
-        name: 'Charcuterie Board',
-        quantity: 1,
-        status: 'pending',
-      },
-      {
-        id: '6',
-        name: 'Oysters (Half Dozen)',
-        quantity: 1,
-        status: 'pending',
-      },
-    ],
-  },
-]
 
 /* =========================================================
  * COLORS
@@ -196,84 +84,32 @@ const COLORS = {
  * HELPERS
  * ========================================================= */
 
-const getStationColor = (status: StationStatus) => {
-  switch (status) {
-    case 'High Load':
-      return {
-        background: '#FEF2F2',
-        foreground: '#DC2626',
-        progress: '#EF4444',
-      }
-
-    case 'Moderate':
-      return {
-        background: '#FFFBEB',
-        foreground: '#B45309',
-        progress: '#D97706',
-      }
-
-    default:
-      return {
-        background: '#F1F5F9',
-        foreground: '#475569',
-        progress: '#64748B',
-      }
-  }
-}
-
-const getTicketColor = (priority: Ticket['priority']) => {
-  switch (priority) {
-    case 'urgent':
-      return COLORS.red
-
-    case 'normal':
-      return COLORS.amber
-
-    default:
-      return '#94A3B8'
-  }
-}
-
-/* =========================================================
- * REUSABLE COMPONENTS
- * ========================================================= */
-
 interface SectionTitleProps {
   title: string
-  subtitle?: string
-  icon?: React.ComponentType<any>
+  subtitle: string
+  icon: React.ComponentType<{ size?: number; color?: string }>
   action?: React.ReactNode
 }
 
-function SectionTitle({
-  title,
-  subtitle,
-  icon: Icon,
-  action,
-}: SectionTitleProps) {
+function SectionTitle({ title, subtitle, icon: Icon, action }: SectionTitleProps) {
   return (
     <View style={styles.sectionHeading}>
       <View style={styles.sectionTitleGroup}>
-        {Icon && (
-          <View style={styles.sectionIcon}>
-            <Icon size={18} color={COLORS.orange} />
-          </View>
-        )}
-
+        <View style={styles.sectionIcon}><Icon size={19} color={COLORS.orange} /></View>
         <View style={styles.sectionTitleText}>
           <Text style={styles.sectionTitle}>{title}</Text>
-
-          {subtitle && (
-            <Text style={styles.sectionSubtitle}>
-              {subtitle}
-            </Text>
-          )}
+          <Text style={styles.sectionSubtitle}>{subtitle}</Text>
         </View>
       </View>
-
       {action}
     </View>
   )
+}
+
+const getTicketColor = (priority: Ticket['priority']) => {
+  if (priority === 'urgent') return COLORS.red
+  if (priority === 'normal') return COLORS.amber
+  return COLORS.green
 }
 
 interface StatusBadgeProps {
@@ -322,10 +158,18 @@ export default function DashboardScreen() {
     refetchInterval: 10000,
   })
 
+  const lowStockQuery = useQuery({
+    queryKey: ['kitchen', 'dashboard-low-stock'],
+    queryFn: () => inventoryService.getLowStock(),
+    refetchInterval: 30_000,
+  })
+
   const liveTickets = useMemo<Ticket[]>(() => {
     const rows = Array.isArray(queueQuery.data) ? queueQuery.data : []
     return rows.map((o: any) => {
-      const elapsedMin = o.createdAt ? Math.max(0, Math.floor((Date.now() - new Date(o.createdAt).getTime()) / 60000)) : 0
+      const elapsedMin = o.createdAt
+        ? Math.max(0, Math.floor((queueQuery.dataUpdatedAt - new Date(o.createdAt).getTime()) / 60000))
+        : 0
       return {
         id: o.orderCode ?? o.id.slice(0, 6),
         table: o.session?.table?.tableNumber ? `Table ${o.session.table.tableNumber}` : 'Table --',
@@ -335,12 +179,14 @@ export default function DashboardScreen() {
           id: it.id,
           name: it.menuItem?.name ?? 'Menu Item',
           quantity: Number(it.quantity ?? 1),
-          status: it.itemStatus === 'READY' || it.itemStatus === 'SERVED' ? 'completed' : 'pending',
+          status: it.itemStatus === 'READY' || it.itemStatus === 'SERVED'
+            ? 'completed'
+            : it.itemStatus === 'COOKING' ? 'in_progress' : 'pending',
           note: it.notes ?? undefined,
         })),
       }
     })
-  }, [queueQuery.data])
+  }, [queueQuery.data, queueQuery.dataUpdatedAt])
 
   const filteredTickets = useMemo(() => {
     const keyword = search.trim().toLowerCase()
@@ -357,7 +203,22 @@ export default function DashboardScreen() {
 
       return matchesTable || matchesId || matchesItem
     })
-  }, [search])
+  }, [liveTickets, search])
+
+  const queueMetrics = useMemo(() => {
+    const items = liveTickets.flatMap(ticket => ticket.items)
+    const elapsed = liveTickets.map(ticket => Number.parseInt(ticket.elapsed, 10)).filter(Number.isFinite)
+    return {
+      activeTickets: liveTickets.length,
+      cookingItems: items.filter(item => item.status === 'in_progress').length,
+      readyItems: items.filter(item => item.status === 'completed').length,
+      pendingItems: items.filter(item => item.status === 'pending').length,
+      averageMinutes: elapsed.length ? Math.round(elapsed.reduce((sum, value) => sum + value, 0) / elapsed.length) : 0,
+    }
+  }, [liveTickets])
+
+  const lowStockItems = Array.isArray(lowStockQuery.data) ? lowStockQuery.data : []
+  const overdueTickets = liveTickets.filter(ticket => ticket.priority === 'urgent')
 
   /* -------------------------------------------------------
    * NAVIGATION
@@ -369,9 +230,7 @@ export default function DashboardScreen() {
     const routes: Record<string, string> = {
       dashboard: 'KitchenDashboard',
       queue: 'KitchenQueue',
-      menu: 'ChefMenuManagement',
-      inventory: 'KitchenInventory',
-      analytics: 'ChefAIAnalytics',
+      menuInventory: 'KitchenMenuInventory',
     }
 
     const routeName = routes[key]
@@ -396,20 +255,6 @@ export default function DashboardScreen() {
     Alert.alert(
       'Kitchen Settings',
       'Chức năng cài đặt bếp hiện chưa được kết nối.',
-    )
-  }
-
-  const handleExpedite = () => {
-    Alert.alert(
-      'Expedite Ticket',
-      'Chức năng ưu tiên món đang chờ cần được tích hợp với Kitchen Queue.',
-    )
-  }
-
-  const handleReorder = () => {
-    Alert.alert(
-      'Reorder Stock',
-      'Chức năng đặt hàng tồn kho cần được tích hợp với Inventory.',
     )
   }
 
@@ -470,278 +315,136 @@ export default function DashboardScreen() {
    * ------------------------------------------------------- */
 
   const renderKPI = () => (
-    <View
-      style={[
-        styles.kpiContainer,
-        isDesktop && styles.kpiContainerDesktop,
-      ]}
-    >
+    <View style={[styles.kpiContainer, isDesktop && styles.kpiContainerDesktop]}>
       <View style={styles.kpiCard}>
         <View style={styles.kpiTop}>
-          <View style={styles.kpiIcon}>
-            <Clock size={19} color={COLORS.orange} />
-          </View>
-
-          <Text style={styles.kpiLabel}>AVG TICKET TIME</Text>
+          <View style={styles.kpiIcon}><Clock size={19} color={COLORS.orange} /></View>
+          <Text style={styles.kpiLabel}>AVERAGE QUEUE AGE</Text>
         </View>
-
-        <Text style={styles.kpiValue}>14m</Text>
-
+        <Text style={styles.kpiValue}>{queueMetrics.averageMinutes}m</Text>
         <View style={styles.kpiBottom}>
-          <Text style={styles.kpiDescription}>
-            Average preparation time
-          </Text>
-
+          <Text style={styles.kpiDescription}>Based on active kitchen orders</Text>
           <StatusBadge
-            label="Normal"
-            background={COLORS.greenLight}
-            color={COLORS.green}
+            label={queueQuery.isError ? 'Unavailable' : 'Live data'}
+            background={queueQuery.isError ? COLORS.redLight : COLORS.greenLight}
+            color={queueQuery.isError ? COLORS.red : COLORS.green}
           />
         </View>
       </View>
-
       <View style={[styles.kpiCard, styles.kpiCardDark]}>
         <View style={styles.kpiTop}>
-          <View style={styles.kpiIconDark}>
-            <Activity size={19} color="#FDBA74" />
-          </View>
-
+          <View style={styles.kpiIconDark}><Activity size={19} color="#FDBA74" /></View>
           <Text style={styles.kpiLabelDark}>ACTIVE TICKETS</Text>
         </View>
-
-        <Text style={styles.kpiValueDark}>42</Text>
-
+        <Text style={styles.kpiValueDark}>{queueMetrics.activeTickets}</Text>
         <View style={styles.kpiBottom}>
-          <Text style={styles.kpiDescriptionDark}>
-            Currently processing
-          </Text>
-
+          <Text style={styles.kpiDescriptionDark}>From the kitchen queue</Text>
           <View style={styles.kpiLiveBadge}>
             <View style={styles.kpiLiveDot} />
-            <Text style={styles.kpiLiveText}>LIVE</Text>
+            <Text style={styles.kpiLiveText}>{queueQuery.isError ? 'RETRYING' : 'LIVE'}</Text>
           </View>
         </View>
       </View>
     </View>
   )
 
-  /* -------------------------------------------------------
-   * STATION LOAD
-   * ------------------------------------------------------- */
-
-  const renderStations = () => (
-    <View style={styles.section}>
-      <SectionTitle
-        title="Station Load"
-        subtitle="Kitchen workload overview"
-        icon={Activity}
-        action={
-          <Text style={styles.sectionCount}>
-            {STATIONS.length} Stations
-          </Text>
-        }
-      />
-
-      <View
-        style={[
-          styles.stationList,
-          isDesktop && styles.stationListDesktop,
-          isTablet && styles.stationListTablet,
-        ]}
-      >
-        {STATIONS.map((station) => {
-          const Icon = station.icon
-          const color = getStationColor(station.status)
-
-          return (
-            <View
-              key={station.id}
-              style={[
-                styles.stationCard,
-                (isDesktop || isTablet) && styles.stationCardGrid,
-              ]}
-            >
-              <View style={styles.stationTop}>
-                <View
-                  style={[
-                    styles.stationIcon,
-                    { backgroundColor: color.background },
-                  ]}
-                >
-                  <Icon size={21} color={color.foreground} />
-                </View>
-
-                <StatusBadge
-                  label={station.status}
-                  background={color.background}
-                  color={color.foreground}
-                />
-              </View>
-
-              <Text style={styles.stationName}>
-                {station.name}
-              </Text>
-
-              <View style={styles.stationMetrics}>
-                <View>
-                  <Text style={styles.stationMetricValue}>
-                    {station.activeItems}
-                  </Text>
-                  <Text style={styles.stationMetricLabel}>
-                    Active items
-                  </Text>
-                </View>
-
-                <View style={styles.stationMetricDivider} />
-
-                <View>
-                  <Text style={styles.stationMetricValue}>
-                    {station.pendingItems}
-                  </Text>
-                  <Text style={styles.stationMetricLabel}>
-                    Pending
-                  </Text>
-                </View>
-              </View>
-
-              <View style={styles.progressHeader}>
-                <Text style={styles.progressLabel}>
-                  Workload
-                </Text>
-
-                <Text
-                  style={[
-                    styles.progressValue,
-                    { color: color.foreground },
-                  ]}
-                >
-                  {station.load}%
-                </Text>
-              </View>
-
-              <View style={styles.progressBackground}>
-                <View
-                  style={[
-                    styles.progressFill,
-                    {
-                      width: `${station.load}%`,
-                      backgroundColor: color.progress,
-                    },
-                  ]}
-                />
-              </View>
+  const renderQueueSummary = () => {
+    const metrics = [
+      { id: 'cooking', label: 'Cooking', value: queueMetrics.cookingItems },
+      { id: 'ready', label: 'Ready to serve', value: queueMetrics.readyItems },
+      { id: 'pending', label: 'Waiting to start', value: queueMetrics.pendingItems },
+    ]
+    return (
+      <View style={styles.section}>
+        <SectionTitle
+          title="Kitchen Queue"
+          subtitle="Order item status from the live API"
+          icon={Activity}
+          action={<Text style={styles.sectionCount}>{queueMetrics.activeTickets} active tickets</Text>}
+        />
+        <View style={[styles.stationList, isDesktop && styles.stationListDesktop, isTablet && styles.stationListTablet]}>
+          {metrics.map(metric => (
+            <View key={metric.id} style={[styles.stationCard, (isDesktop || isTablet) && styles.stationCardGrid]}>
+              <Text style={styles.stationName}>{metric.label}</Text>
+              <Text style={styles.stationMetricValue}>{metric.value}</Text>
+              <Text style={styles.stationMetricLabel}>Current items</Text>
             </View>
-          )
-        })}
-      </View>
-    </View>
-  )
-
-  /* -------------------------------------------------------
-   * CRITICAL ALERTS
-   * ------------------------------------------------------- */
-
-  const renderAlerts = () => (
-    <View style={styles.section}>
-      <SectionTitle
-        title="Critical Alerts"
-        subtitle="Items requiring kitchen attention"
-        icon={AlertTriangle}
-        action={
-          <StatusBadge
-            label="2 Alerts"
-            background={COLORS.redLight}
-            color={COLORS.red}
-          />
-        }
-      />
-
-      <View style={styles.alertList}>
-        {/* OVERDUE */}
-
-        <View style={styles.overdueCard}>
-          <View style={styles.alertContent}>
-            <View style={styles.overdueIcon}>
-              <Clock size={20} color={COLORS.white} />
-            </View>
-
-            <View style={styles.alertTextContainer}>
-              <View style={styles.alertTitleRow}>
-                <Text style={styles.overdueTitle}>
-                  Table 12 — Overdue
-                </Text>
-
-                <StatusBadge
-                  label="Urgent"
-                  background="#FEE2E2"
-                  color={COLORS.red}
-                />
-              </View>
-
-              <Text style={styles.overdueDescription}>
-                Mains pending for 28 mins. Waiting on Grill.
-              </Text>
-            </View>
-          </View>
-
-          <Pressable
-            style={styles.expediteButton}
-            onPress={handleExpedite}
-          >
-            <Text style={styles.expediteButtonText}>
-              Expedite
-            </Text>
-
-            <ChevronRight size={15} color={COLORS.white} />
-          </Pressable>
-        </View>
-
-        {/* LOW STOCK */}
-
-        <View style={styles.stockAlertCard}>
-          <View style={styles.alertContent}>
-            <View style={styles.stockIcon}>
-              <Package size={20} color={COLORS.muted} />
-            </View>
-
-            <View style={styles.alertTextContainer}>
-              <View style={styles.alertTitleRow}>
-                <Text style={styles.stockTitle}>
-                  Low Stock Alert
-                </Text>
-
-                <StatusBadge
-                  label="Warning"
-                  background={COLORS.amberLight}
-                  color={COLORS.amber}
-                />
-              </View>
-
-              <Text style={styles.stockDescription}>
-                Truffle oil dropping below threshold (2 bottles left).
-              </Text>
-            </View>
-          </View>
-
-          <Pressable
-            style={styles.reorderButton}
-            onPress={handleReorder}
-          >
-            <Package size={15} color={COLORS.text} />
-
-            <Text style={styles.reorderButtonText}>
-              Reorder
-            </Text>
-          </Pressable>
+          ))}
         </View>
       </View>
-    </View>
-  )
+    )
+  }
+
+  const renderAlerts = () => {
+    const alertCount = overdueTickets.length + lowStockItems.length
+    return (
+      <View style={styles.section}>
+        <SectionTitle
+          title="Operational Alerts"
+          subtitle="Overdue tickets and inventory below its configured threshold"
+          icon={AlertTriangle}
+          action={
+            <StatusBadge
+              label={lowStockQuery.isError ? 'Stock unavailable' : `${alertCount} alerts`}
+              background={lowStockQuery.isError ? COLORS.amberLight : alertCount ? COLORS.redLight : COLORS.greenLight}
+              color={lowStockQuery.isError ? COLORS.amber : alertCount ? COLORS.red : COLORS.green}
+            />
+          }
+        />
+        <View style={styles.alertList}>
+          {overdueTickets.map(ticket => (
+            <View key={`overdue-${ticket.id}`} style={styles.overdueCard}>
+              <View style={styles.alertContent}>
+                <View style={styles.overdueIcon}><Clock size={20} color={COLORS.white} /></View>
+                <View style={styles.alertTextContainer}>
+                  <Text style={styles.overdueTitle}>{ticket.table} overdue</Text>
+                  <Text style={styles.overdueDescription}>
+                    Active for {ticket.elapsed}; {ticket.items.filter(item => item.status !== 'completed').length} items are not ready.
+                  </Text>
+                </View>
+              </View>
+              <Pressable style={styles.expediteButton} onPress={() => navigation.navigate('KitchenQueue')}>
+                <Text style={styles.expediteButtonText}>Open queue</Text>
+                <ChevronRight size={15} color={COLORS.white} />
+              </Pressable>
+            </View>
+          ))}
+          {lowStockQuery.isLoading ? (
+            <Text style={styles.stockDescription}>Loading inventory alerts…</Text>
+          ) : null}
+          {lowStockQuery.isError ? (
+            <View style={styles.stockAlertCard}>
+              <Text style={styles.stockTitle}>Inventory alerts unavailable</Text>
+              <Text style={styles.stockDescription}>Could not load current stock levels from the backend.</Text>
+            </View>
+          ) : lowStockItems.map(item => (
+            <View key={`stock-${item.id}`} style={styles.stockAlertCard}>
+              <View style={styles.alertContent}>
+                <View style={styles.stockIcon}><Package size={20} color={COLORS.muted} /></View>
+                <View style={styles.alertTextContainer}>
+                  <Text style={styles.stockTitle}>{item.itemName}</Text>
+                  <Text style={styles.stockDescription}>
+                    {item.currentStock} {item.unit} remaining; threshold {item.minAlertThreshold} {item.unit}.
+                  </Text>
+                </View>
+              </View>
+              <Pressable style={styles.reorderButton} onPress={() => navigation.navigate('KitchenMenuInventory')}>
+                <Text style={styles.reorderButtonText}>Open inventory</Text>
+                <ChevronRight size={15} color={COLORS.text} />
+              </Pressable>
+            </View>
+          ))}
+          {!lowStockQuery.isLoading && !lowStockQuery.isError && alertCount === 0 ? (
+            <Text style={styles.stockDescription}>No current operational alerts.</Text>
+          ) : null}
+        </View>
+      </View>
+    )
+  }
 
   /* -------------------------------------------------------
    * EXPEDITOR LIVE
    * ------------------------------------------------------- */
-
   const renderTickets = () => (
     <View style={styles.section}>
       <View style={styles.expeditorHeader}>
@@ -863,7 +566,7 @@ export default function DashboardScreen() {
                   />
 
                   <Text style={styles.ticketProgressText}>
-                    {completedItems}/{ticket.items.length} completed
+                    {completedItems}/{ticket.items.length} ready
                   </Text>
                 </View>
 
@@ -890,10 +593,9 @@ export default function DashboardScreen() {
                         style={[
                           styles.itemStatus,
                           {
-                            backgroundColor:
-                              item.status === 'completed'
-                                ? COLORS.greenLight
-                                : COLORS.amberLight,
+                            backgroundColor: item.status === 'completed'
+                              ? COLORS.greenLight
+                              : item.status === 'in_progress' ? '#DBEAFE' : COLORS.amberLight,
                           },
                         ]}
                       >
@@ -902,6 +604,8 @@ export default function DashboardScreen() {
                             size={16}
                             color={COLORS.green}
                           />
+                        ) : item.status === 'in_progress' ? (
+                          <Activity size={16} color="#2563EB" />
                         ) : (
                           <Clock
                             size={16}
@@ -913,16 +617,15 @@ export default function DashboardScreen() {
                           style={[
                             styles.itemStatusText,
                             {
-                              color:
-                                item.status === 'completed'
-                                  ? COLORS.green
-                                  : COLORS.amber,
+                              color: item.status === 'completed'
+                                ? COLORS.green
+                                : item.status === 'in_progress' ? '#2563EB' : COLORS.amber,
                             },
                           ]}
                         >
                           {item.status === 'completed'
-                            ? 'Done'
-                            : 'Pending'}
+                            ? 'Ready'
+                            : item.status === 'in_progress' ? 'Cooking' : 'Pending'}
                         </Text>
                       </View>
                     </View>
@@ -1024,14 +727,18 @@ export default function DashboardScreen() {
             </Text>
 
             <Text style={styles.pageSubtitle}>
-              Friday Evening Service — Peak Hours
+              {queueQuery.isLoading
+                ? 'Loading live kitchen data...'
+                : queueQuery.isError
+                  ? 'Kitchen API is unavailable; retrying automatically.'
+                  : `${queueMetrics.activeTickets} active kitchen tickets`}
             </Text>
           </View>
 
           <View style={styles.serviceBadge}>
             <View style={styles.serviceDot} />
             <Text style={styles.serviceBadgeText}>
-              SERVICE ACTIVE
+              {queueQuery.isError ? 'API UNAVAILABLE' : 'LIVE QUEUE'}
             </Text>
           </View>
         </View>
@@ -1040,9 +747,9 @@ export default function DashboardScreen() {
 
         {renderKPI()}
 
-        {/* STATIONS */}
+        {/* LIVE QUEUE SUMMARY */}
 
-        {renderStations()}
+        {renderQueueSummary()}
 
         {/* ALERTS */}
 

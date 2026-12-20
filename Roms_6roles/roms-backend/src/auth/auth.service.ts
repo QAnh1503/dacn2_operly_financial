@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Injectable,
   ConflictException,
+  NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -11,6 +12,7 @@ import type { RoleName } from '../generated/prisma/enums.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { permissionAllowedForRole } from './permission-policy.js';
 import type { RegisterDto } from './dto/register.dto.js';
+import type { UpdateProfileDto } from './dto/update-profile.dto.js';
 import type { LoginDto } from './dto/login.dto.js';
 import type { JwtPayload } from './strategies/jwt.strategy.js';
 
@@ -180,6 +182,44 @@ export class AuthService {
       permissions: user.role.rolePermissions.map((rp) => rp.permission.code)
         .filter(code => permissionAllowedForRole(code, user.role.name)),
     };
+  }
+
+  async updateProfile(userId: string, dto: UpdateProfileDto) {
+    const data = {
+      ...(dto.fullName !== undefined ? { fullName: dto.fullName.trim() } : {}),
+      ...(dto.phone !== undefined ? { phone: dto.phone.trim() } : {}),
+      ...(dto.email !== undefined
+        ? { email: dto.email === null ? null : dto.email.trim().toLowerCase() }
+        : {}),
+    };
+
+    if (!Object.keys(data).length) {
+      throw new BadRequestException('At least one profile field is required');
+    }
+
+    try {
+      const user = await this.prisma.user.update({
+        where: { id: userId },
+        data,
+        select: {
+          id: true,
+          fullName: true,
+          phone: true,
+          email: true,
+          avatarUrl: true,
+          isActive: true,
+          createdAt: true,
+          updatedAt: true,
+          role: { select: { name: true } },
+        },
+      });
+      return { ...user, role: user.role.name };
+    } catch (error) {
+      const code = (error as { code?: string })?.code;
+      if (code === 'P2002') throw new ConflictException('Email or phone is already in use');
+      if (code === 'P2025') throw new NotFoundException('Account not found');
+      throw error;
+    }
   }
 
   private async issueTokenPair(

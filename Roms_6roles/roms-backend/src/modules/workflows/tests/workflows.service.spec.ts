@@ -214,7 +214,7 @@ describe('WorkflowsService', () => {
     expect(prisma.auditLog.create).not.toHaveBeenCalled();
   });
 
-  it.each([[0,0], [299999,0], [300000,0], [300001,150000.5], [400000,200000]])(
+  it.each([[0,0], [1249999,0], [1250000,0], [1250001,375000.3], [4000000,1200000]])(
     'calculates the deposit on a VND %i food pre-order', (value, amount) => {
       expect(requiredDeposit(new Prisma.Decimal(value)).toNumber()).toBe(amount);
     });

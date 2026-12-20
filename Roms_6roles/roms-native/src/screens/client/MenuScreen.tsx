@@ -12,7 +12,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native'
-import { useNavigation } from '@react-navigation/native'
+import { useNavigation, useRoute } from '@react-navigation/native'
 import { useQuery } from '@tanstack/react-query'
 import {
   ShoppingCart,
@@ -21,6 +21,7 @@ import {
   X,
   ChevronDown,
   ChevronUp,
+  ArrowLeft,
   Sparkles,
   UtensilsCrossed,
 } from 'lucide-react-native'
@@ -29,6 +30,8 @@ import { useCartStore } from '@/stores/cartStore'
 import { menuService } from '@/services/modules/menuService'
 import { queryKeys } from '@/constants/queryKeys'
 import { useClientLocale } from '@/contexts/ClientLocaleContext'
+import { ROUTES } from '@/constants/routes'
+import { formatCustomerUSD } from '@/utils/formatCustomerUSD'
 
 const COLORS = {
   background: '#FFFAF2',
@@ -52,17 +55,11 @@ const MENU_BANNER_IMAGE =
 const COLLECTION_IMAGE =
   'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=800&q=80'
 
-const POPULAR_TAGS = [
-  'Barbecue',
-  'Beef Burger',
-  'Beef Pizza',
-  'Sea Foods',
-  'Drinks',
-]
-
 export default function MenuScreen() {
   const { t } = useClientLocale()
   const navigation = useNavigation<any>()
+  const route = useRoute<any>()
+  const reservationDraft = route.params?.reservationDraft
 
   const { width } = useWindowDimensions()
 
@@ -113,11 +110,13 @@ export default function MenuScreen() {
     ]
   }, [menuCategories, t])
 
+  const popularTags = menuCategories
+    .filter((category) => category.isActive)
+    .map((category) => ({ id: category.id, name: category.name }))
+
   // Filter dishes
   const filteredDishes = useMemo(() => {
     const normalizedSearch = searchQuery.trim().toLocaleLowerCase()
-    const normalizedTag = selectedTag.toLocaleLowerCase()
-
     return menuItems.filter((dish) => {
       const matchCategory =
         selectedCategory === 'All' ||
@@ -138,11 +137,8 @@ export default function MenuScreen() {
         !normalizedSearch || searchableText.includes(normalizedSearch)
 
       const matchTag =
-        !normalizedTag ||
-        dish.name.toLocaleLowerCase().includes(normalizedTag) ||
-        (dish.category?.name ?? '')
-          .toLocaleLowerCase()
-          .includes(normalizedTag)
+        !selectedTag ||
+        dish.categoryId === selectedTag
 
       return matchCategory && matchPrice && matchSearch && matchTag
     })
@@ -311,6 +307,19 @@ export default function MenuScreen() {
           </View>
         </ImageBackground>
 
+        {reservationDraft ? (
+          <Pressable
+            accessibilityRole="button"
+            style={styles.returnReservationButton}
+            onPress={() => navigation.navigate(ROUTES.RESERVATION, { reservationDraft })}
+          >
+            <ArrowLeft size={17} color={COLORS.white} />
+            <Text style={styles.returnReservationText}>
+              {t('Quay lại đặt bàn', 'Return to reservation')}
+            </Text>
+          </Pressable>
+        ) : null}
+
         <View style={responsiveContentStyle}>
           {/* RECOMMENDATIONS */}
           {recommendations.length > 0 && (
@@ -395,7 +404,7 @@ export default function MenuScreen() {
 
                       <View style={styles.recommendationBottom}>
                         <Text style={styles.recommendationPrice}>
-                          ${Number(dish.price ?? 0).toFixed(2)}
+                          {formatCustomerUSD(Number(dish.price ?? 0))}
                         </Text>
 
                         <Pressable
@@ -597,17 +606,16 @@ export default function MenuScreen() {
                   </Text>
 
                   <View style={styles.tagList}>
-                    {POPULAR_TAGS.map((tag) => {
-                      const isSelected = selectedTag === tag
+                    {popularTags.map((tag) => {
+                      const isSelected = selectedTag === tag.id
 
                       return (
                         <Pressable
-                          key={tag}
-                          onPress={() =>
-                            setSelectedTag(
-                              isSelected ? '' : tag,
-                            )
-                          }
+                          key={tag.id}
+                          onPress={() => {
+                            setSelectedCategory('All')
+                            setSelectedTag(isSelected ? '' : tag.id)
+                          }}
                           style={[
                             styles.tagButton,
                             isSelected && styles.tagButtonSelected,
@@ -619,7 +627,7 @@ export default function MenuScreen() {
                               isSelected && styles.tagTextSelected,
                             ]}
                           >
-                            {tag}
+                            {tag.name}
                           </Text>
                         </Pressable>
                       )
@@ -837,7 +845,7 @@ export default function MenuScreen() {
 
                           <View style={styles.dishBottom}>
                             <Text style={styles.dishPrice}>
-                              ${Number(dish.price ?? 0).toFixed(2)}
+                              {formatCustomerUSD(Number(dish.price ?? 0))}
                             </Text>
 
                             <Pressable
@@ -879,6 +887,25 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: COLORS.background,
+  },
+
+  returnReservationButton: {
+    minHeight: 46,
+    marginHorizontal: 20,
+    marginTop: 14,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    backgroundColor: COLORS.orangeDark,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+
+  returnReservationText: {
+    color: COLORS.white,
+    fontSize: 14,
+    fontWeight: '800',
   },
 
   scrollContent: {

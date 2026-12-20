@@ -108,10 +108,11 @@ export default function ReservationScreen() {
   const removeItem = useCartStore((state) => state.removeItem)
 
   // Current date
-  const today = useMemo(() => new Date(), [])
+  const today = new Date()
   const currentYear = today.getFullYear()
   const currentMonth = today.getMonth()
   const currentDate = today.getDate()
+  const currentMinutes = today.getHours() * 60 + today.getMinutes()
 
   // Calendar state
   const [viewYear, setViewYear] = useState(
@@ -153,48 +154,42 @@ export default function ReservationScreen() {
   }, [viewYear, viewMonth, selectedDate])
 
   const timeBounds = useMemo(() => {
-    if (isWeekend) {
-      return {
-        min: 7 * 60,
-        max: 23 * 60,
-        label: '07:00 - 23:00',
-      }
-    }
-
+    const openingMinutes = isWeekend ? 7 * 60 : 8 * 60
+    const closingMinutes = isWeekend ? 23 * 60 : 22 * 60
+    const selectedDayIsToday = viewYear === currentYear && viewMonth === currentMonth && selectedDate === currentDate
+    const min = selectedDayIsToday
+      ? Math.max(openingMinutes, Math.ceil(currentMinutes / 15) * 15)
+      : openingMinutes
     return {
-      min: 8 * 60,
-      max: 22 * 60,
-      label: '08:00 - 22:00',
+      min,
+      max: closingMinutes,
+      label: min <= closingMinutes
+        ? `${minutesToTime(min)} - ${minutesToTime(closingMinutes)}`
+        : 'No more available time today',
     }
-  }, [isWeekend])
+  }, [isWeekend, viewYear, viewMonth, selectedDate, currentYear, currentMonth, currentDate, currentMinutes])
 
   // Reservation form state
   const [partySize, setPartySize] = useState(
     savedState.partySize ?? 2,
   )
 
-  const [timeMinutes, setTimeMinutes] = useState(() => {
-    const initial = savedState.selectedTime
-      ? timeToMinutes(savedState.selectedTime)
-      : 12 * 60
-
-    return initial
-  })
-
   const [customTime, setCustomTime] = useState(
     savedState.selectedTime ?? '12:00',
   )
 
-  const [fullName, setFullName] = useState(
-    savedState.fullName ??
-      (user as any)?.fullName ??
-      user?.name ??
-      '',
-  )
+  const timeMinutes = useMemo(() => {
+    if (timeBounds.min > timeBounds.max) return timeBounds.min
+    const parsedTime = /^([01]\d|2[0-3]):[0-5]\d$/.test(customTime)
+      ? timeToMinutes(customTime)
+      : timeBounds.min
+    return clamp(parsedTime, timeBounds.min, timeBounds.max)
+  }, [customTime, timeBounds])
 
-  const [phone, setPhone] = useState(
-    savedState.phone ?? user?.phone ?? '',
-  )
+  const [fullName, setFullName] = useState<string | null>(savedState.fullName ?? null)
+  const [phone, setPhone] = useState<string | null>(savedState.phone ?? null)
+  const resolvedFullName = fullName ?? (user as any)?.fullName ?? user?.name ?? ''
+  const resolvedPhone = phone ?? user?.phone ?? ''
 
   const [note, setNote] = useState(savedState.note ?? '')
 
@@ -205,33 +200,6 @@ export default function ReservationScreen() {
   const [seatingPreferences, setSeatingPreferences] = useState<string[]>(
     savedState.seatingPreferences ?? [],
   )
-
-  // Keep selected time valid when changing between weekday/weekend.
-  useEffect(() => {
-    const nextTime = clamp(
-      timeMinutes,
-      timeBounds.min,
-      timeBounds.max,
-    )
-
-    if (nextTime !== timeMinutes) {
-      setTimeMinutes(nextTime)
-      setCustomTime(minutesToTime(nextTime))
-    }
-  }, [timeBounds, timeMinutes])
-
-  // Update customer information after authentication.
-  useEffect(() => {
-    if (!user) return
-
-    if (!fullName) {
-      setFullName((user as any)?.fullName || user?.name || '')
-    }
-
-    if (!phone) {
-      setPhone(user.phone || '')
-    }
-  }, [user, fullName, phone])
 
   const selectedTime = minutesToTime(timeMinutes)
 
@@ -279,34 +247,26 @@ export default function ReservationScreen() {
 
   // Time controls
   const changeTime = (delta: number) => {
+    if (timeBounds.min > timeBounds.max) return
     const nextTime = clamp(
       timeMinutes + delta,
       timeBounds.min,
       timeBounds.max,
     )
 
-    setTimeMinutes(nextTime)
     setCustomTime(minutesToTime(nextTime))
   }
 
   const handleCustomTimeChange = (value: string) => {
     setCustomTime(value)
 
-    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) {
+    if (timeBounds.min > timeBounds.max || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) {
       return
     }
 
     const nextTime = timeToMinutes(value)
 
-    setTimeMinutes(
-      clamp(nextTime, timeBounds.min, timeBounds.max),
-    )
-
-    setCustomTime(
-      minutesToTime(
-        clamp(nextTime, timeBounds.min, timeBounds.max),
-      ),
-    )
+    setCustomTime(minutesToTime(clamp(nextTime, timeBounds.min, timeBounds.max)))
   }
 
   // Seating preferences
@@ -341,14 +301,20 @@ export default function ReservationScreen() {
     selectedMonth: viewMonth + 1,
     selectedYear: viewYear,
     selectedTime,
-    fullName: fullName.trim(),
-    phone: phone.trim(),
+    fullName: resolvedFullName.trim(),
+    phone: resolvedPhone.trim(),
     preferredFloor,
     seatingPreferences,
     note: note.trim(),
     preOrderTotal,
     items,
   })
+
+  const handleOpenPreOrderMenu = () => {
+    navigation.navigate(ROUTES.CLIENT.MENU, {
+      reservationDraft: createReservationDraft(),
+    })
+  }
 
   const handleLogin = () => {
     const reservationDraft = createReservationDraft()
@@ -364,7 +330,7 @@ export default function ReservationScreen() {
   }
 
   const handleSubmit = () => {
-    if (!fullName.trim()) {
+    if (!resolvedFullName.trim()) {
       Alert.alert(
         t('Thiếu thông tin', 'Missing information'),
         t('Vui lòng nhập họ và tên.', 'Please enter your full name.'),
@@ -372,7 +338,7 @@ export default function ReservationScreen() {
       return
     }
 
-    if (!phone.trim()) {
+    if (!resolvedPhone.trim()) {
       Alert.alert(
         t('Thiếu thông tin', 'Missing information'),
         t('Vui lòng nhập số điện thoại.', 'Please enter your phone number.'),
@@ -380,13 +346,36 @@ export default function ReservationScreen() {
       return
     }
 
-    if (!/^[0-9+()\-\s]{8,15}$/.test(phone.trim())) {
+    if (!/^[0-9+()\-\s]{8,15}$/.test(resolvedPhone.trim())) {
       Alert.alert(
         t('Số điện thoại không hợp lệ', 'Invalid phone number'),
         t(
           'Vui lòng kiểm tra lại số điện thoại.',
           'Please check your phone number.',
         ),
+      )
+      return
+    }
+
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(customTime)) {
+      Alert.alert(
+        'Invalid reservation time',
+        'Enter a time in HH:mm format.',
+      )
+      return
+    }
+
+    const enteredTimeMinutes = timeToMinutes(customTime)
+    const reservationTime = new Date(viewYear, viewMonth, selectedDate, Math.floor(enteredTimeMinutes / 60), enteredTimeMinutes % 60)
+    if (
+      timeBounds.min > timeBounds.max ||
+      enteredTimeMinutes < timeBounds.min ||
+      enteredTimeMinutes > timeBounds.max ||
+      reservationTime.getTime() <= Date.now()
+    ) {
+      Alert.alert(
+        'Invalid reservation time',
+        t('Chọn một ngày và giờ đặt bàn trong tương lai.', 'Choose a reservation date and time in the future.'),
       )
       return
     }
@@ -920,7 +909,7 @@ export default function ReservationScreen() {
                 </Text>
 
                 <TextInput
-                  value={fullName}
+                  value={resolvedFullName}
                   onChangeText={setFullName}
                   placeholder={t('Nguyễn Văn A', 'Nguyen Van A')}
                   style={styles.textInput}
@@ -935,7 +924,7 @@ export default function ReservationScreen() {
                 </Text>
 
                 <TextInput
-                  value={phone}
+                  value={resolvedPhone}
                   onChangeText={setPhone}
                   placeholder="0901234567"
                   keyboardType="phone-pad"
@@ -1010,7 +999,7 @@ export default function ReservationScreen() {
 
               {items.length > 0 && (
                 <Pressable
-                  onPress={() => navigation.navigate(ROUTES.CLIENT.MENU)}
+                  onPress={handleOpenPreOrderMenu}
                   style={styles.addDishButton}
                 >
                   <Text style={styles.addDishText}>
@@ -1125,7 +1114,7 @@ export default function ReservationScreen() {
                 </Text>
 
                 <Pressable
-                  onPress={() => navigation.navigate(ROUTES.CLIENT.MENU)}
+                  onPress={handleOpenPreOrderMenu}
                   style={styles.browseButton}
                 >
                   <Text style={styles.browseButtonText}>
