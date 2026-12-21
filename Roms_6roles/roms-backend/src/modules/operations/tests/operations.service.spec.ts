@@ -54,7 +54,7 @@ describe('OperationsService resource scope', () => {
     });
   });
 
-  it('retains customer and active waiter scoping when listing orders', async () => {
+  it('retains customer scoping while allowing waiters to list all restaurant orders', async () => {
     const { operations, prisma } = makeService();
     prisma.order.findMany.mockResolvedValue([]);
     prisma.order.count.mockResolvedValue(0);
@@ -63,9 +63,7 @@ describe('OperationsService resource scope', () => {
     expect(prisma.order.findMany.mock.calls[0]![0].where).toEqual({ customerId: waiter.userId });
 
     await operations.listOrders(waiter, { page: 1, pageSize: 10 } as never);
-    expect(prisma.order.findMany.mock.calls[1]![0].where).toEqual({
-      session: { table: { waiterAssignments: { some: { waiterId: waiter.userId, endedAt: null } } } },
-    });
+    expect(prisma.order.findMany.mock.calls[1]![0].where).toEqual({});
   });
 
   it.each([RoleName.MANAGER, RoleName.WAITER])('completes the observed cleaning cycle as %s', async role => {
@@ -85,13 +83,17 @@ describe('OperationsService resource scope', () => {
     expect(prisma.auditLog.create).not.toHaveBeenCalled();
   });
 
-  it('rejects access after assignment termination and denies cashier cleaning', async () => {
+  it('denies non-waiter non-manager cleaning and allows unassigned waiters', async () => {
     const { operations, prisma } = makeService();
     prisma.$queryRaw.mockResolvedValue([]);
-    for (const role of [RoleName.WAITER, RoleName.CASHIER, RoleName.ADMIN]) {
+    for (const role of [RoleName.CASHIER, RoleName.ADMIN, RoleName.CHEF, RoleName.CUSTOMER]) {
       await expect(operations.updateTableStatus('table', TableStatus.AVAILABLE, { ...waiter, role })).rejects.toThrow(ForbiddenException);
     }
     expect(prisma.table.update).not.toHaveBeenCalled();
+    const updatedAt = new Date();
+    prisma.table.findUnique.mockResolvedValue({ status: TableStatus.CLEANING, updatedAt });
+    await operations.updateTableStatus('table', TableStatus.AVAILABLE, waiter, updatedAt.toISOString());
+    expect(prisma.table.update).toHaveBeenCalledTimes(1);
   });
 
   it('rejects manual cleaning while a session is open', async () => {
@@ -102,12 +104,13 @@ describe('OperationsService resource scope', () => {
     expect(prisma.table.update).not.toHaveBeenCalled();
   });
 
-  it('rejects an ended assignment inside the session-opening transaction', async () => {
+  it('allows any waiter to open a dining session without an assignment record', async () => {
     const { operations, prisma } = makeService();
-    prisma.$queryRaw.mockResolvedValueOnce([{ id: 'table' }]).mockResolvedValueOnce([]);
-    await expect(operations.createSession({ tableId: 'table' }, waiter)).rejects.toBeInstanceOf(ForbiddenException);
-    expect(prisma.$queryRaw.mock.calls[1]![0].sql).toContain('FOR SHARE');
-    expect(prisma.diningSession.create).not.toHaveBeenCalled();
+    prisma.$queryRaw.mockResolvedValue([{ id: 'table' }]);
+    prisma.table.findUnique.mockResolvedValue({ status: TableStatus.AVAILABLE, capacity: 4 });
+    prisma.diningSession.create.mockResolvedValue({ id: 'session-id' });
+    await expect(operations.createSession({ tableId: 'table' }, waiter)).resolves.toMatchObject({ id: 'session-id' });
+    expect(prisma.diningSession.create).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -124,7 +127,6 @@ describe('OperationsService resource scope', () => {
     const calls = prisma.$queryRaw.mock.calls.map(([sql]) => sql);
     expect(calls.map(sql => sql.sql)).toEqual([
       expect.stringContaining('FROM "tables"'), expect.stringContaining('FROM "reservations"'),
-      expect.stringContaining('FROM "table_waiter_assignments"'),
     ]);
     expect(calls[1].values).toEqual(['booking', 'table']);
     expect(calls[1].sql).toContain('FOR UPDATE');
@@ -145,13 +147,12 @@ describe('OperationsService resource scope', () => {
     expect(prisma.auditLog.create).toHaveBeenCalledTimes(1);
   });
 
-  it('checks the active waiter assignment after the staff order table and session locks', async () => {
+  it('allows any waiter to place staff orders on an open session without an assignment lock', async () => {
     const { operations, prisma } = makeService();
     prisma.diningSession.findUnique.mockResolvedValue({ tableId: 'table', status: 'OPEN', table: { status: 'OCCUPIED' } });
-    prisma.$queryRaw.mockResolvedValue([]);
-    await expect(operations.createStaffOrder({ sessionId: 'session', items: [] }, waiter)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(operations.createStaffOrder({ sessionId: 'session', items: [] }, waiter)).rejects.toThrow('At least one order item is required');
     expect(prisma.$queryRaw.mock.calls.map(([q]) => q.sql)).toEqual([
-      expect.stringContaining('FROM "tables"'), expect.stringContaining('FROM "dining_sessions"'), expect.stringContaining('FOR SHARE'),
+      expect.stringContaining('FROM "tables"'), expect.stringContaining('FROM "dining_sessions"'),
     ]);
   });
 
@@ -162,24 +163,24 @@ describe('OperationsService resource scope', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
-  it('limits waiter table lists to currently assigned tables', async () => {
+  it('returns all restaurant tables to waiters without assignment filtering', async () => {
     const { operations, prisma } = makeService();
-    prisma.table.findMany.mockResolvedValue([]);
-    await operations.listTables(waiter);
+    prisma.table.findMany.mockResolvedValue([{ id: 't1' }, { id: 't2' }]);
+    const result = await operations.listTables(waiter);
+    expect(result).toHaveLength(2);
     expect(prisma.table.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { waiterAssignments: { some: { waiterId: waiter.userId, endedAt: null } } },
+        orderBy: [{ floor: 'asc' }, { tableNumber: 'asc' }],
       }),
     );
+    expect(prisma.table.findMany.mock.calls[0]![0].where).toBeUndefined();
   });
 
-  it('rejects a waiter reading a table without an active assignment', async () => {
+  it('allows a waiter to read any existing table without an active assignment', async () => {
     const { operations, prisma } = makeService();
-    prisma.table.findUnique.mockResolvedValue({ id: 'table-id' });
+    prisma.table.findUnique.mockResolvedValue({ id: 'table-id', tableNumber: '1' });
     prisma.tableWaiterAssignment.findFirst.mockResolvedValue(null);
-    await expect(operations.getTable('table-id', waiter)).rejects.toBeInstanceOf(
-      ForbiddenException,
-    );
+    await expect(operations.getTable('table-id', waiter)).resolves.toMatchObject({ id: 'table-id' });
   });
 
   it('scopes Customer order retrieval to the authenticated customer', async () => {

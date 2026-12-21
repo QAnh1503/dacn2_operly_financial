@@ -19,10 +19,9 @@ import {
   ClipboardList,
   Globe,
   Layers,
+  LogIn,
   LogOut,
-  Merge,
   RefreshCw,
-  Scissors,
   Utensils,
   X,
 } from 'lucide-react-native'
@@ -42,8 +41,16 @@ import {
 import type { Table } from '@/types/table.types'
 import type { WaiterBoardOrder, WaiterBoardOrderLine } from '@/types/order.types'
 
-// ROMS Brand Palette: White surfaces, dark charcoal ink, light gray borders, restrained orange accent.
+// ROMS Brand Palette: Dark header bar, white content surfaces, charcoal ink, light gray borders, restrained orange accent.
 const COLORS = {
+  headerBg: '#171717',
+  headerSurface: '#262626',
+  headerBorder: '#404040',
+  headerText: '#FFFFFF',
+  headerMuted: '#D4D4D8',
+  headerSubtle: '#A1A1AA',
+  headerSignOut: '#FCA5A5',
+
   orange: '#D95D16',
   orangeDark: '#B9470C',
   orangeSoft: '#FFF7ED',
@@ -142,6 +149,75 @@ function tableStatusPalette(status: Table['status']) {
   }
 }
 
+type LocalizedNotice = {
+  vi: string
+  en: string
+  failed?: boolean
+}
+
+type AttendanceConfirmKind = 'CHECK_IN' | 'CHECK_OUT' | null
+
+function extractRawErrorMessage(error: unknown): string {
+  if (!error || typeof error !== 'object') return ''
+  const errObj = error as {
+    response?: { data?: { message?: string | string[] } }
+    message?: string
+  }
+  const msg = errObj.response?.data?.message
+  if (Array.isArray(msg) && msg.length > 0) return msg.join(', ')
+  if (typeof msg === 'string' && msg.trim()) return msg.trim()
+  if (typeof errObj.message === 'string' && errObj.message.trim()) return errObj.message.trim()
+  return ''
+}
+
+function localizeOperationalError(error: unknown, fallbackVi: string, fallbackEn: string): LocalizedNotice {
+  const raw = extractRawErrorMessage(error)
+  const lower = raw.toLowerCase()
+  if (lower.includes('complete your active attendance')) {
+    return {
+      vi: 'Bạn đang trong một ca chưa check-out. Vui lòng check-out trước khi check-in ca mới.',
+      en: 'You already have an active check-in session. Please check out before checking in again.',
+      failed: true,
+    }
+  }
+  if (lower.includes('check in before checking out')) {
+    return {
+      vi: 'Không thể check-out khi chưa check-in.',
+      en: 'Cannot check out before checking in.',
+      failed: true,
+    }
+  }
+  if (lower.includes('already checked out')) {
+    return {
+      vi: 'Phiên làm việc này đã được check-out trước đó.',
+      en: 'This work session has already been checked out.',
+      failed: true,
+    }
+  }
+  if (lower.includes('already checked in')) {
+    return {
+      vi: 'Bạn đã check-in cho ca này rồi.',
+      en: 'You are already checked in for this session.',
+      failed: true,
+    }
+  }
+  if (lower.includes('attendance requires a staff account') || lower.includes('forbidden') || lower.includes('permission')) {
+    return {
+      vi: 'Tài khoản hiện tại không có quyền thực hiện thao tác này.',
+      en: 'Your account does not have permission to perform this action.',
+      failed: true,
+    }
+  }
+  if (lower.includes('network')) {
+    return {
+      vi: 'Không thể kết nối máy chủ. Vui lòng kiểm tra lại mạng và thử lại.',
+      en: 'Unable to reach the server. Please check your connection and try again.',
+      failed: true,
+    }
+  }
+  return { vi: fallbackVi, en: fallbackEn, failed: true }
+}
+
 async function getAllWaiterOrders(): Promise<WaiterBoardOrder[]> {
   const first = await orderService.getWaiterOrders({ page: 1, pageSize: 100 })
   const remaining = await Promise.all(
@@ -161,7 +237,8 @@ export default function WaiterFloorScreen() {
   const [selectedFloor, setSelectedFloor] = useState<number | null>(null)
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null)
   const [alertsVisible, setAlertsVisible] = useState(false)
-  const [actionNotice, setActionNotice] = useState<{ text: string; failed?: boolean } | null>(null)
+  const [attendanceConfirm, setAttendanceConfirm] = useState<AttendanceConfirmKind>(null)
+  const [actionNotice, setActionNotice] = useState<LocalizedNotice | null>(null)
 
   const columns = width >= 1440 ? 5 : width >= 1100 ? 4 : width >= 760 ? 3 : width >= 440 ? 2 : 1
   const cardWidth = columns === 1 ? '100%' : (`${(100 - (columns - 1) * 1.5) / columns}%` as const)
@@ -196,33 +273,97 @@ export default function WaiterFloorScreen() {
       orderService.serveItem(orderId, itemId),
     onSuccess: async () => {
       await refresh()
-      setActionNotice({ text: t('Món đã được backend xác nhận phục vụ.', 'Backend confirmed the dish was served.') })
+      setActionNotice({
+        vi: 'Đã đánh dấu món đã được phục vụ.',
+        en: 'Dish was marked as served.',
+      })
     },
-    onError: (error) => setActionNotice({ text: error.message, failed: true }),
+    onError: (error) =>
+      setActionNotice(
+        localizeOperationalError(
+          error,
+          'Không thể cập nhật trạng thái phục vụ món. Vui lòng thử lại.',
+          'Could not mark dish as served. Please try again.',
+        ),
+      ),
   })
   const paymentCallMutation = useMutation({
     mutationFn: orderService.callCashier,
     onSuccess: async () => {
       await refresh()
-      setActionNotice({ text: t('Đã gửi yêu cầu thu ngân.', 'Cashier request sent.') })
+      setActionNotice({
+        vi: 'Đã gửi yêu cầu thu ngân.',
+        en: 'Cashier request sent.',
+      })
     },
-    onError: (error) => setActionNotice({ text: error.message, failed: true }),
+    onError: (error) =>
+      setActionNotice(
+        localizeOperationalError(
+          error,
+          'Không thể gửi yêu cầu thu ngân. Vui lòng thử lại.',
+          'Could not send cashier request. Please try again.',
+        ),
+      ),
   })
   const cleaningMutation = useMutation({
     mutationFn: (table: Table) => tableService.updateStatus(table.id, 'AVAILABLE', table.updatedAt),
     onSuccess: async () => {
       await refresh()
-      setActionNotice({ text: t('Trạng thái bàn đã được cập nhật.', 'Table status was updated.') })
+      setActionNotice({
+        vi: 'Trạng thái bàn đã được cập nhật.',
+        en: 'Table status was updated.',
+      })
     },
-    onError: (error) => setActionNotice({ text: error.message, failed: true }),
+    onError: (error) =>
+      setActionNotice(
+        localizeOperationalError(
+          error,
+          'Không thể cập nhật trạng thái bàn. Vui lòng tải lại và thử lại.',
+          'Could not update table status. Please reload and try again.',
+        ),
+      ),
+  })
+  const checkInMutation = useMutation({
+    mutationFn: attendanceService.checkIn,
+    onSuccess: async () => {
+      setAttendanceConfirm(null)
+      await queryClient.invalidateQueries({ queryKey: ATTENDANCE_QUERY_KEY })
+      setActionNotice({
+        vi: 'Đã ghi nhận giờ vào ca.',
+        en: 'Shift check-in was recorded.',
+      })
+    },
+    onError: (error) => {
+      setAttendanceConfirm(null)
+      setActionNotice(
+        localizeOperationalError(
+          error,
+          'Không thể ghi nhận giờ check-in. Vui lòng thử lại.',
+          'Could not record shift check-in. Please try again.',
+        ),
+      )
+    },
   })
   const checkOutMutation = useMutation({
     mutationFn: attendanceService.checkOut,
     onSuccess: async () => {
+      setAttendanceConfirm(null)
       await queryClient.invalidateQueries({ queryKey: ATTENDANCE_QUERY_KEY })
-      setActionNotice({ text: t('Đã ghi nhận kết thúc ca.', 'Shift check-out was recorded.') })
+      setActionNotice({
+        vi: 'Đã ghi nhận giờ kết thúc ca.',
+        en: 'Shift check-out was recorded.',
+      })
     },
-    onError: (error) => setActionNotice({ text: error.message, failed: true }),
+    onError: (error) => {
+      setAttendanceConfirm(null)
+      setActionNotice(
+        localizeOperationalError(
+          error,
+          'Không thể ghi nhận giờ check-out. Vui lòng thử lại.',
+          'Could not record shift check-out. Please try again.',
+        ),
+      )
+    },
   })
 
   const tables = useMemo(() => tablesQuery.data ?? [], [tablesQuery.data])
@@ -242,9 +383,26 @@ export default function WaiterFloorScreen() {
     [orders],
   )
 
-  const activeAttendance = attendanceQuery.data?.find(
+  const attendanceRecordsList = useMemo(
+    () => (Array.isArray(attendanceQuery.data) ? attendanceQuery.data : []),
+    [attendanceQuery.data],
+  )
+  const activeAttendance = attendanceRecordsList.find(
     (record: MyAttendanceRecord) => Boolean(record.checkInTime) && !record.checkOutTime,
   )
+  const latestCompletedAttendance = !activeAttendance
+    ? attendanceRecordsList.find((record: MyAttendanceRecord) => Boolean(record.checkOutTime))
+    : undefined
+
+  const formatAttendanceTime = (iso: string | null | undefined) => {
+    if (!iso) return ''
+    const parsed = new Date(iso)
+    if (Number.isNaN(parsed.getTime())) return ''
+    return parsed.toLocaleTimeString(locale === 'vi' ? 'vi-VN' : 'en-US', {
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+  }
 
   const selectedTable = tables.find((table) => table.id === selectedTableId) ?? null
   const selectedSummary = selectedTable ? summarizeWaiterTable(selectedTable, orders) : null
@@ -254,7 +412,7 @@ export default function WaiterFloorScreen() {
   const activeFloorGroup = floors.find((item) => item.floor === activeFloor) ?? null
   const floorSummaryText = activeFloorGroup
     ? `${isEn ? activeFloorGroup.labelEn : activeFloorGroup.labelVi} · ${activeFloorGroup.tableCount} ${t('bàn', 'tables')}`
-    : t(`Các tầng được phân công (${floors.length})`, `Assigned floors (${floors.length})`)
+    : t(`Tất cả các tầng (${floors.length})`, `All floors (${floors.length})`)
 
   const loading = tablesQuery.isLoading || ordersQuery.isLoading
   const refreshing = tablesQuery.isRefetching || ordersQuery.isRefetching
@@ -278,16 +436,16 @@ export default function WaiterFloorScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t('Tải lại dữ liệu', 'Reload data')}
+            accessibilityHint={t('Làm mới sơ đồ bàn và đơn hàng', 'Refresh tables and active orders')}
             disabled={refreshing}
             onPress={() => void refresh()}
             style={[styles.reloadButton, refreshing && styles.disabledButton]}
           >
             {refreshing ? (
-              <ActivityIndicator size="small" color={COLORS.text} />
+              <ActivityIndicator size="small" color={COLORS.headerText} />
             ) : (
-              <RefreshCw size={15} color={COLORS.text} />
+              <RefreshCw size={17} color={COLORS.headerText} />
             )}
-            <Text style={styles.reloadText}>{t('Tải lại', 'Reload')}</Text>
           </Pressable>
 
           <Pressable
@@ -311,7 +469,7 @@ export default function WaiterFloorScreen() {
             onPress={toggleLocale}
             style={styles.languageButton}
           >
-            <Globe size={15} color={COLORS.textSecondary} />
+            <Globe size={15} color={COLORS.headerMuted} />
             <Text style={styles.languageText}>{isEn ? 'EN' : 'VI'}</Text>
           </Pressable>
 
@@ -321,7 +479,7 @@ export default function WaiterFloorScreen() {
           </View>
 
           <Pressable accessibilityRole="button" onPress={() => void logout()} style={styles.signOutButton}>
-            <LogOut size={15} color={COLORS.error} />
+            <LogOut size={15} color={COLORS.headerSignOut} />
             <Text style={styles.signOutText}>{t('Đăng xuất', 'Sign Out')}</Text>
           </Pressable>
         </View>
@@ -340,25 +498,49 @@ export default function WaiterFloorScreen() {
           <CalendarClock size={17} color={COLORS.orange} />
           <View style={styles.shiftCopy}>
             <Text style={styles.shiftName} numberOfLines={1}>
-              {activeAttendance?.shiftAssignment?.shift?.name || t('Ca làm việc', 'Shift')}
+              {activeAttendance?.shiftAssignment?.shift?.name ||
+                latestCompletedAttendance?.shiftAssignment?.shift?.name ||
+                t('Phiên làm việc', 'Work Shift')}
             </Text>
             <Text style={styles.shiftTime}>
-              {attendanceQuery.isError
-                ? t('Không tải được dữ liệu ca', 'Shift data unavailable')
-                : activeAttendance?.checkInTime
-                  ? `${t('Vào ca', 'Checked in')} ${new Date(activeAttendance.checkInTime).toLocaleTimeString(locale === 'vi' ? 'vi-VN' : 'en-US', { hour: '2-digit', minute: '2-digit' })}`
-                  : t('Chưa check-in', 'Not checked in')}
+              {attendanceQuery.isLoading
+                ? t('Đang tải trạng thái chấm công...', 'Loading attendance status...')
+                : attendanceQuery.isError
+                  ? t('Không tải được dữ liệu chấm công', 'Attendance data unavailable')
+                  : activeAttendance?.checkInTime
+                    ? `${t('Đã check-in lúc', 'Checked in at')} ${formatAttendanceTime(activeAttendance.checkInTime)}`
+                    : latestCompletedAttendance?.checkOutTime
+                      ? `${t('Đã check-out lúc', 'Checked out at')} ${formatAttendanceTime(latestCompletedAttendance.checkOutTime)}`
+                      : t('Chưa check-in', 'Not checked in')}
             </Text>
           </View>
           {activeAttendance ? (
             <Pressable
               accessibilityRole="button"
               disabled={checkOutMutation.isPending}
-              onPress={() => checkOutMutation.mutate(activeAttendance.id)}
+              onPress={() => setAttendanceConfirm('CHECK_OUT')}
               style={[styles.checkOutButton, checkOutMutation.isPending && styles.disabledButton]}
             >
-              {checkOutMutation.isPending ? <ActivityIndicator size="small" color={COLORS.white} /> : null}
-              <Text style={styles.checkOutText}>{t('Kết thúc ca', 'Check-out')}</Text>
+              {checkOutMutation.isPending ? (
+                <ActivityIndicator size="small" color={COLORS.white} />
+              ) : (
+                <LogOut size={14} color={COLORS.white} />
+              )}
+              <Text style={styles.checkOutText}>{t('Check-out', 'Check-out')}</Text>
+            </Pressable>
+          ) : !attendanceQuery.isLoading && !attendanceQuery.isError ? (
+            <Pressable
+              accessibilityRole="button"
+              disabled={checkInMutation.isPending}
+              onPress={() => setAttendanceConfirm('CHECK_IN')}
+              style={[styles.checkInButton, checkInMutation.isPending && styles.disabledButton]}
+            >
+              {checkInMutation.isPending ? (
+                <ActivityIndicator size="small" color={COLORS.white} />
+              ) : (
+                <LogIn size={14} color={COLORS.white} />
+              )}
+              <Text style={styles.checkInText}>{t('Check-in', 'Check-in')}</Text>
             </Pressable>
           ) : null}
         </View>
@@ -422,7 +604,9 @@ export default function WaiterFloorScreen() {
 
       {actionNotice ? (
         <View style={[styles.notice, actionNotice.failed && styles.noticeError]}>
-          <Text style={[styles.noticeText, actionNotice.failed && styles.noticeErrorText]}>{actionNotice.text}</Text>
+          <Text style={[styles.noticeText, actionNotice.failed && styles.noticeErrorText]}>
+            {t(actionNotice.vi, actionNotice.en)}
+          </Text>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t('Đóng thông báo', 'Dismiss notice')}
@@ -447,7 +631,7 @@ export default function WaiterFloorScreen() {
         {loading ? (
           <View style={styles.loadingWrap}>
             <ActivityIndicator size="large" color={COLORS.orange} />
-            <Text style={styles.loadingText}>{t('Đang tải sơ đồ bàn...', 'Loading assigned tables...')}</Text>
+            <Text style={styles.loadingText}>{t('Đang tải sơ đồ bàn...', 'Loading restaurant tables...')}</Text>
           </View>
         ) : null}
 
@@ -455,12 +639,12 @@ export default function WaiterFloorScreen() {
           <View style={styles.errorBox}>
             <Text style={styles.errorText}>
               {t(
-                'Không tải được danh sách bàn hoặc đơn đang phục vụ từ backend. Vui lòng kiểm tra kết nối và quyền tài khoản.',
-                'Could not load assigned tables or active orders from the backend. Please check connection and permissions.',
+                'Không thể tải dữ liệu bàn và đơn hàng. Vui lòng thử lại.',
+                'Unable to load tables and active orders. Please try again.',
               )}
             </Text>
             <Pressable accessibilityRole="button" onPress={() => void refresh()} style={styles.retryButton}>
-              <Text style={styles.retryText}>{t('Tải lại', 'Retry')}</Text>
+              <Text style={styles.retryText}>{t('Thử lại', 'Retry')}</Text>
             </Pressable>
           </View>
         ) : null}
@@ -468,12 +652,12 @@ export default function WaiterFloorScreen() {
         {!loading && !tablesQuery.isError && tables.length === 0 ? (
           <View style={styles.emptyBox}>
             <Text style={styles.emptyTitle}>
-              {t('Chưa có bàn được phân công cho tài khoản này', 'No tables assigned to this waiter')}
+              {t('Nhà hàng hiện chưa có bàn nào', 'No restaurant tables found')}
             </Text>
             <Text style={styles.emptyText}>
               {t(
-                'Theo chính sách phân quyền ROMS, nhân viên phục vụ chỉ xem và thao tác các bàn đã được Quản lý phân công. Hãy liên hệ Quản lý để phân công bàn rồi bấm "Tải lại".',
-                'Under ROMS permission policy, waiters only view and serve tables actively assigned by a Manager. Ask a Manager to assign tables, then tap Reload.',
+                'Danh sách bàn từ hệ thống hiện đang trống. Vui lòng kiểm tra lại dữ liệu bàn hoặc bấm "Tải lại".',
+                'The restaurant table list is currently empty. Check the table setup or tap Reload.',
               )}
             </Text>
             <Pressable accessibilityRole="button" onPress={() => void refresh()} style={styles.retryButton}>
@@ -568,16 +752,16 @@ export default function WaiterFloorScreen() {
                   </View>
                 ) : null}
 
-                <View style={styles.tableFoot}>
-                  <ClipboardList size={15} color={COLORS.textSecondary} />
-                  <Text style={styles.tableFootText} numberOfLines={1}>
-                    {summary.session
-                      ? summary.lineCount > 0
+                {summary.session ? (
+                  <View style={styles.tableFoot}>
+                    <ClipboardList size={15} color={COLORS.textSecondary} />
+                    <Text style={styles.tableFootText} numberOfLines={1}>
+                      {summary.lineCount > 0
                         ? `${summary.tableOrders.length} ${t('đơn', 'orders')} · ${summary.lineCount} ${t('món', 'items')}${typeof summary.session.customerCount === 'number' ? ` · ${summary.session.customerCount} ${t('khách', 'guests')}` : ''}`
-                        : t('Phiên đang mở · chưa có món', 'Open session · no items')
-                      : t('Chưa có phiên phục vụ', 'No active session')}
-                  </Text>
-                </View>
+                        : t('Phiên đang mở · chưa có món', 'Open session · no items')}
+                    </Text>
+                  </View>
+                ) : null}
 
                 {summary.totalAmount !== null ? (
                   <Text style={styles.tableTotal}>{formatCustomerUSD(summary.totalAmount)}</Text>
@@ -599,8 +783,8 @@ export default function WaiterFloorScreen() {
                   {t('Bàn', 'Table')} {selectedTable?.tableNumber || '—'} · {selectedTable ? tableStatusLabel(selectedTable.status, t) : ''}
                 </Text>
                 <Text style={styles.modalSubtitle}>
-                  {typeof selectedTable?.floor === 'number' ? `${t(`Tầng ${selectedTable.floor}`, `Floor ${selectedTable.floor}`)} · ` : ''}
-                  {selectedSession?.sessionCode || t('Không có phiên đang mở', 'No open session')}
+                  {typeof selectedTable?.floor === 'number' ? `${t(`Tầng ${selectedTable.floor}`, `Floor ${selectedTable.floor}`)}` : ''}
+                  {selectedSession?.sessionCode ? ` · ${selectedSession.sessionCode}` : ''}
                   {selectedSession && typeof selectedSession.customerCount === 'number' ? ` · ${selectedSession.customerCount} ${t('khách', 'guests')}` : ''}
                 </Text>
               </View>
@@ -609,23 +793,11 @@ export default function WaiterFloorScreen() {
               </Pressable>
             </View>
 
-            <View style={styles.quickActions}>
-              <Pressable disabled accessibilityRole="button" accessibilityState={{ disabled: true }} style={[styles.quickActionButton, styles.quickActionDisabled]}>
-                <Merge size={17} color={COLORS.muted} />
-                <Text style={styles.quickActionDisabledText}>{t('Ghép bàn', 'Merge Table')}</Text>
-              </Pressable>
-              <Pressable disabled accessibilityRole="button" accessibilityState={{ disabled: true }} style={[styles.quickActionButton, styles.quickActionDisabled]}>
-                <Scissors size={17} color={COLORS.muted} />
-                <Text style={styles.quickActionDisabledText}>{t('Chuyển món', 'Split Dishes')}</Text>
-              </Pressable>
-            </View>
-            <Text style={styles.blockedNote}>
-              {t('Backend hiện chưa có API ghép phiên hoặc chuyển từng món giữa bàn.', 'The backend has no table-session merge or item-transfer API.')}
-            </Text>
-
             {actionNotice ? (
               <View style={[styles.modalNotice, actionNotice.failed && styles.noticeError]}>
-                <Text style={[styles.noticeText, actionNotice.failed && styles.noticeErrorText]}>{actionNotice.text}</Text>
+                <Text style={[styles.noticeText, actionNotice.failed && styles.noticeErrorText]}>
+                  {t(actionNotice.vi, actionNotice.en)}
+                </Text>
               </View>
             ) : null}
 
@@ -644,7 +816,11 @@ export default function WaiterFloorScreen() {
                 />
               ))}
               {selectedOrders.length === 0 ? (
-                <Text style={styles.emptyText}>{t('Chưa có đơn trong phiên bàn này.', 'There are no orders in this table session.')}</Text>
+                <Text style={styles.modalEmptyText}>
+                  {selectedSession
+                    ? t('Phiên bàn này hiện chưa có món nào.', 'No dishes in this session yet.')
+                    : t('Bàn hiện chưa có phiên phục vụ.', 'This table currently has no active dining session.')}
+                </Text>
               ) : null}
             </ScrollView>
 
@@ -693,18 +869,20 @@ export default function WaiterFloorScreen() {
             {ordersQuery.isLoading ? <ActivityIndicator color={COLORS.orange} style={styles.loadingWrap} /> : null}
             {ordersQuery.isError ? (
               <View style={styles.alertError}>
-                <Text style={styles.errorText}>{t('Không tải được thông báo món từ backend.', 'Could not load dish alerts from the backend.')}</Text>
+                <Text style={styles.errorText}>{t('Không thể tải danh sách món sẵn sàng. Vui lòng thử lại.', 'Unable to load ready dishes. Please try again.')}</Text>
                 <Pressable accessibilityRole="button" onPress={() => void ordersQuery.refetch()} style={styles.retryButton}>
                   <Text style={styles.retryText}>{t('Thử lại', 'Retry')}</Text>
                 </Pressable>
               </View>
             ) : null}
             {!ordersQuery.isLoading && !ordersQuery.isError && readyLines.length === 0 ? (
-              <Text style={styles.emptyText}>{t('Hiện không có món nào chờ nhận.', 'There are no dishes waiting for pickup.')}</Text>
+              <Text style={styles.modalEmptyText}>{t('Hiện không có món nào chờ nhận.', 'There are no dishes waiting for pickup.')}</Text>
             ) : null}
             {actionNotice ? (
               <View style={[styles.modalNotice, actionNotice.failed && styles.noticeError]}>
-                <Text style={[styles.noticeText, actionNotice.failed && styles.noticeErrorText]}>{actionNotice.text}</Text>
+                <Text style={[styles.noticeText, actionNotice.failed && styles.noticeErrorText]}>
+                  {t(actionNotice.vi, actionNotice.en)}
+                </Text>
               </View>
             ) : null}
 
@@ -723,6 +901,92 @@ export default function WaiterFloorScreen() {
                 />
               ))}
             </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {/* ATTENDANCE CONFIRMATION MODAL */}
+      <Modal
+        visible={Boolean(attendanceConfirm)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (!checkInMutation.isPending && !checkOutMutation.isPending) {
+            setAttendanceConfirm(null)
+          }
+        }}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => {
+              if (!checkInMutation.isPending && !checkOutMutation.isPending) {
+                setAttendanceConfirm(null)
+              }
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={t('Đóng xác nhận chấm công', 'Close attendance confirmation')}
+          />
+          <View style={styles.confirmModal}>
+            <View style={styles.modalHeader}>
+              <View style={styles.modalHeadingCopy}>
+                <Text style={styles.modalTitle}>
+                  {attendanceConfirm === 'CHECK_OUT'
+                    ? t('Xác nhận Check-out', 'Confirm Check-out')
+                    : t('Xác nhận Check-in', 'Confirm Check-in')}
+                </Text>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('Đóng', 'Close')}
+                disabled={checkInMutation.isPending || checkOutMutation.isPending}
+                onPress={() => setAttendanceConfirm(null)}
+                style={styles.closeButton}
+              >
+                <X size={18} color={COLORS.text} />
+              </Pressable>
+            </View>
+
+            <Text style={styles.confirmBody}>
+              {attendanceConfirm === 'CHECK_OUT'
+                ? `${t('Ghi nhận thời điểm check-out hiện tại và kết thúc phiên làm việc đang mở?', 'Record the current check-out time and end your active shift?')}${activeAttendance?.checkInTime ? ` (${t('Đã check-in lúc', 'Checked in at')} ${formatAttendanceTime(activeAttendance.checkInTime)})` : ''}`
+                : latestCompletedAttendance
+                  ? t('Bắt đầu phiên làm việc mới và ghi nhận thời điểm check-in thực tế hiện tại?', 'Start a new work session and record the current check-in time?')
+                  : t('Ghi nhận thời điểm check-in thực tế hiện tại cho phiên làm việc của bạn?', 'Record the current check-in time for your work session?')}
+            </Text>
+
+            <View style={styles.confirmActions}>
+              <Pressable
+                accessibilityRole="button"
+                disabled={checkInMutation.isPending || checkOutMutation.isPending}
+                onPress={() => setAttendanceConfirm(null)}
+                style={[styles.confirmCancelBtn, (checkInMutation.isPending || checkOutMutation.isPending) && styles.disabledButton]}
+              >
+                <Text style={styles.confirmCancelText}>{t('Hủy', 'Cancel')}</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={checkInMutation.isPending || checkOutMutation.isPending}
+                onPress={() => {
+                  if (attendanceConfirm === 'CHECK_OUT' && activeAttendance) {
+                    checkOutMutation.mutate(activeAttendance.id)
+                  } else if (attendanceConfirm === 'CHECK_IN') {
+                    checkInMutation.mutate()
+                  }
+                }}
+                style={[styles.confirmPrimaryBtn, (checkInMutation.isPending || checkOutMutation.isPending) && styles.disabledButton]}
+              >
+                {checkInMutation.isPending || checkOutMutation.isPending ? (
+                  <ActivityIndicator size="small" color={COLORS.white} />
+                ) : (
+                  <Text style={styles.confirmPrimaryText}>
+                    {attendanceConfirm === 'CHECK_OUT'
+                      ? t('Xác nhận Check-out', 'Confirm Check-out')
+                      : t('Xác nhận Check-in', 'Confirm Check-in')}
+                  </Text>
+                )}
+              </Pressable>
+            </View>
           </View>
         </View>
       </Modal>
@@ -783,44 +1047,42 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.headerBg,
     borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
+    borderBottomColor: COLORS.headerBorder,
   },
   brandBlock: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 10 },
   brandIconWrap: {
     width: 34,
     height: 34,
     borderRadius: 10,
-    backgroundColor: COLORS.orangeSoft,
+    backgroundColor: COLORS.headerSurface,
     borderWidth: 1,
-    borderColor: COLORS.orangeBorder,
+    borderColor: COLORS.headerBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  brand: { color: COLORS.text, fontSize: 20, fontWeight: '900', letterSpacing: 0.3 },
+  brand: { color: COLORS.headerText, fontSize: 20, fontWeight: '900', letterSpacing: 0.3 },
   workspaceTag: {
     paddingHorizontal: 9,
     paddingVertical: 5,
     borderRadius: 7,
-    backgroundColor: COLORS.surfaceMuted,
+    backgroundColor: COLORS.headerSurface,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.headerBorder,
   },
-  workspaceText: { color: COLORS.textSecondary, fontSize: 10, fontWeight: '800' },
+  workspaceText: { color: COLORS.headerMuted, fontSize: 10, fontWeight: '800' },
   topActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 8 },
   reloadButton: {
-    minHeight: 40,
-    paddingHorizontal: 11,
-    flexDirection: 'row',
+    width: 40,
+    height: 40,
     alignItems: 'center',
-    gap: 6,
+    justifyContent: 'center',
     borderRadius: 9,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.headerSurface,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.headerBorder,
   },
-  reloadText: { color: COLORS.text, fontSize: 12, fontWeight: '700' },
   alertButton: {
     minHeight: 40,
     paddingHorizontal: 12,
@@ -850,22 +1112,22 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 5,
     borderRadius: 9,
-    backgroundColor: COLORS.surfaceMuted,
+    backgroundColor: COLORS.headerSurface,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.headerBorder,
   },
-  languageText: { color: COLORS.text, fontWeight: '800', fontSize: 12 },
+  languageText: { color: COLORS.headerText, fontWeight: '800', fontSize: 12 },
   userChip: {
     minHeight: 40,
     paddingHorizontal: 10,
     justifyContent: 'center',
     borderRadius: 9,
     borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surfaceSubtle,
+    borderColor: COLORS.headerBorder,
+    backgroundColor: COLORS.headerSurface,
   },
-  userName: { maxWidth: 170, color: COLORS.text, fontSize: 12, fontWeight: '800' },
-  userRole: { color: COLORS.muted, fontSize: 9, fontWeight: '800' },
+  userName: { maxWidth: 170, color: COLORS.headerText, fontSize: 12, fontWeight: '800' },
+  userRole: { color: COLORS.headerSubtle, fontSize: 9, fontWeight: '800' },
   signOutButton: {
     minHeight: 40,
     paddingHorizontal: 10,
@@ -873,11 +1135,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     borderRadius: 9,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.headerSurface,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.headerBorder,
   },
-  signOutText: { color: COLORS.error, fontSize: 11, fontWeight: '800' },
+  signOutText: { color: COLORS.headerSignOut, fontSize: 11, fontWeight: '800' },
 
   shiftBar: {
     minHeight: 74,
@@ -888,7 +1150,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 14,
-    backgroundColor: COLORS.surfaceSubtle,
+    backgroundColor: COLORS.white,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
   },
@@ -906,11 +1168,22 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: COLORS.border,
     borderRadius: 10,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surfaceSubtle,
   },
-  shiftCopy: { flex: 1, minWidth: 110 },
+  shiftCopy: { flex: 1, minWidth: 120 },
   shiftName: { color: COLORS.text, fontSize: 12, fontWeight: '800' },
   shiftTime: { color: COLORS.muted, fontSize: 11, marginTop: 2 },
+  checkInButton: {
+    minHeight: 36,
+    paddingHorizontal: 11,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderRadius: 8,
+    backgroundColor: COLORS.orange,
+  },
+  checkInText: { color: COLORS.white, fontSize: 11, fontWeight: '800' },
   checkOutButton: {
     minHeight: 36,
     paddingHorizontal: 11,
@@ -1027,7 +1300,7 @@ const styles = StyleSheet.create({
   },
   tableCard: {
     minWidth: 0,
-    minHeight: 132,
+    minHeight: 102,
     padding: 14,
     borderWidth: 1,
     borderColor: COLORS.border,
@@ -1101,13 +1374,16 @@ const styles = StyleSheet.create({
   modalTitle: { color: COLORS.text, fontSize: 18, fontWeight: '900' },
   modalSubtitle: { color: COLORS.textSecondary, fontSize: 12 },
   closeButton: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: COLORS.surfaceMuted, borderWidth: 1, borderColor: COLORS.border },
-  quickActions: { marginTop: 12, flexDirection: 'row', gap: 9 },
-  quickActionButton: { flex: 1, minHeight: 44, paddingHorizontal: 9, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, borderWidth: 1, borderRadius: 9 },
-  quickActionDisabled: { borderColor: COLORS.border, backgroundColor: COLORS.surfaceMuted },
-  quickActionDisabledText: { color: COLORS.muted, fontSize: 12, fontWeight: '700' },
-  blockedNote: { color: COLORS.muted, fontSize: 11, lineHeight: 16, marginTop: 7 },
-  orderList: { maxHeight: 380, marginTop: 8 },
+  orderList: { maxHeight: 380, marginTop: 12 },
   orderListContent: { paddingBottom: 5, gap: 8 },
+  modalEmptyText: { color: COLORS.textSecondary, fontSize: 13, lineHeight: 20, paddingVertical: 14 },
+  confirmModal: { width: '100%', maxWidth: 440, padding: 18, borderRadius: 18, backgroundColor: COLORS.white, borderWidth: 1, borderColor: COLORS.border, gap: 14 },
+  confirmBody: { color: COLORS.textSecondary, fontSize: 13, lineHeight: 20 },
+  confirmActions: { flexDirection: 'row', gap: 10, marginTop: 2 },
+  confirmCancelBtn: { flex: 1, minHeight: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 9, borderWidth: 1, borderColor: COLORS.borderStrong, backgroundColor: COLORS.white },
+  confirmCancelText: { color: COLORS.text, fontSize: 12, fontWeight: '700' },
+  confirmPrimaryBtn: { flex: 1, minHeight: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 9, backgroundColor: COLORS.orange },
+  confirmPrimaryText: { color: COLORS.white, fontSize: 12, fontWeight: '800' },
   primaryAction: { minHeight: 46, marginTop: 10, alignItems: 'center', justifyContent: 'center', borderRadius: 9, backgroundColor: COLORS.orange },
   primaryActionText: { color: COLORS.white, fontSize: 13, fontWeight: '800' },
   secondaryAction: { minHeight: 44, marginTop: 8, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: COLORS.orangeBorder, borderRadius: 9, backgroundColor: COLORS.orangeSoft },

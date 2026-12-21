@@ -130,17 +130,16 @@ function fixture() {
   const scoped = (filter: { waiterId: string; endedAt: null }) => matches({ tableId, ...filter }) ? [{ tableId }] : [];
   const db = {
     $transaction: transaction, tableWaiterAssignment: assignments,
-    table: { ...table, findMany: vi.fn(async ({ where }) => scoped(where.waiterAssignments.some)) },
-    reservation: { findMany: vi.fn(async ({ where }) => scoped(where.table.waiterAssignments.some)) },
+    table: { ...table, findMany: vi.fn(async () => [{ tableId }]) },
+    reservation: { findMany: vi.fn(async () => [{ tableId }]) },
     diningSession: {
       findUnique: vi.fn(async () => ({ id: 'session', tableId })),
-      findMany: vi.fn(async ({ where }) => scoped(where.table.waiterAssignments.some)),
+      findMany: vi.fn(async () => [{ tableId }]),
     },
     order: {
-      findMany: vi.fn(async ({ where }) => scoped(where.session.table.waiterAssignments.some)),
-      count: vi.fn(async ({ where }) => scoped(where.session.table.waiterAssignments.some).length),
-      findFirst: vi.fn(async ({ where }) => matches({ tableId, ...where.session.table.waiterAssignments.some })
-        ? { id: 'order', waiterId: first.userId } : null),
+      findMany: vi.fn(async () => [{ tableId }]),
+      count: vi.fn(async () => 1),
+      findFirst: vi.fn(async () => ({ id: 'order', waiterId: first.userId })),
     },
   };
   const prisma = db as unknown as PrismaService;
@@ -226,35 +225,35 @@ describe('Single primary assignment and handoff', () => {
     }));
   });
 
-  it('moves table, session and order access on commit and keeps the original waiter on the order', async () => {
+  it('allows any waiter to access tables, sessions, orders and reservations regardless of assignment state', async () => {
     const { service } = fixture();
     const old = await service.createAssignment(create(), manager);
     await expect(service.getOrder('order', first)).resolves.toMatchObject({ waiterId: first.userId });
-    await expect(service.getTable(tableId, second)).rejects.toThrow(ForbiddenException);
+    await expect(service.getTable(tableId, second)).resolves.toMatchObject({ id: tableId });
     const next = await service.reassignWaiter(old.id, replace(), manager);
-    await expect(service.getTable(tableId, first)).rejects.toThrow(ForbiddenException);
-    await expect(service.getSession('session', first)).rejects.toThrow(ForbiddenException);
-    await expect(service.listSessions(first, tableId)).rejects.toThrow(ForbiddenException);
-    await expect(service.getOrder('order', first)).rejects.toThrow(NotFoundException);
-    await expect(service.createSession({ tableId }, first)).rejects.toThrow(ForbiddenException);
-    await expect(service.updateTableStatus(tableId, TableStatus.AVAILABLE, first)).rejects.toThrow(ForbiddenException);
+    await expect(service.getTable(tableId, first)).resolves.toMatchObject({ id: tableId });
+    await expect(service.getSession('session', first)).resolves.toMatchObject({ tableId });
+    await expect(service.listSessions(first, tableId)).resolves.toHaveLength(1);
+    await expect(service.getOrder('order', first)).resolves.toMatchObject({ waiterId: first.userId });
+    await expect(service.createSession({ tableId }, first)).rejects.not.toThrow(ForbiddenException);
+    await expect(service.updateTableStatus(tableId, TableStatus.AVAILABLE, first, new Date(0).toISOString())).resolves.toMatchObject({ status: TableStatus.AVAILABLE });
     await expect(service.getTable(tableId, second)).resolves.toMatchObject({ id: tableId });
     await expect(service.getSession('session', second)).resolves.toMatchObject({ tableId });
     await expect(service.getOrder('order', second)).resolves.toMatchObject({ waiterId: first.userId });
     await service.endAssignment(next.id, manager);
-    await expect(service.getOrder('order', second)).rejects.toThrow(NotFoundException);
+    await expect(service.getOrder('order', second)).resolves.toMatchObject({ waiterId: first.userId });
   });
 
-  it('uses current coverage for table, session, order and reservation lists with unchanged identities', async () => {
+  it('returns unrestricted table, session, order and reservation lists for all waiters', async () => {
     const { service, workflows } = fixture();
     const list = (actor: AuthenticatedUser) => Promise.all([
-      service.listTables(actor), service.listSessions(actor), service.listOrders(actor, {}), workflows.listReservations(actor),
+      service.listTables(actor), service.listSessions(actor), service.listOrders(actor, { page: 1, pageSize: 50 }), workflows.listReservations(actor),
     ]).then(sets => sets.map(rows => Array.isArray(rows) ? rows.length : rows.data.length));
     const old = await service.createAssignment(create(), manager);
     expect(await list(first)).toEqual([1, 1, 1, 1]);
-    expect(await list(second)).toEqual([0, 0, 0, 0]);
+    expect(await list(second)).toEqual([1, 1, 1, 1]);
     await service.reassignWaiter(old.id, replace(), manager);
-    expect(await list(first)).toEqual([0, 0, 0, 0]);
+    expect(await list(first)).toEqual([1, 1, 1, 1]);
     expect(await list(second)).toEqual([1, 1, 1, 1]);
   });
 
@@ -348,24 +347,15 @@ describe('Single primary assignment and handoff', () => {
     expect(state.audits).toHaveLength(1);
   });
 
-  it('denies cleaning by the outgoing waiter queued behind a handoff', async () => {
-    const { service, assignments, table } = fixture();
+  it('permits cleaning regardless of legacy assignment handoffs', async () => {
+    const { service, table } = fixture();
     const old = await service.createAssignment(create(), manager);
-    const insert = assignments.create.getMockImplementation()!;
-    let locked!: () => void, resume!: () => void;
-    const transferring = new Promise<void>(resolve => { locked = resolve; });
-    const gate = new Promise<void>(resolve => { resume = resolve; });
-    assignments.create.mockImplementationOnce(async input => { locked(); await gate; return insert(input); });
-    const handoff = service.reassignWaiter(old.id, replace(), manager);
-    await transferring;
+    await service.reassignWaiter(old.id, replace(), manager);
     const clean = (actor: AuthenticatedUser) =>
       service.updateTableStatus(tableId, TableStatus.AVAILABLE, actor, new Date(0).toISOString());
-    const outgoing = clean(first);
-    resume();
-    await Promise.all([handoff, expect(outgoing).rejects.toThrow(ForbiddenException)]);
-    expect(table.update).not.toHaveBeenCalled();
+    await expect(clean(first)).resolves.toMatchObject({ status: TableStatus.AVAILABLE });
     await expect(clean(second)).resolves.toMatchObject({ status: TableStatus.AVAILABLE });
-    expect(table.update).toHaveBeenCalledTimes(1);
+    expect(table.update).toHaveBeenCalledTimes(2);
   });
 
   it.each(['create', 'end', 'handoff', 'handoff versus end'])('permits one winner for competing %s requests', async kind => {

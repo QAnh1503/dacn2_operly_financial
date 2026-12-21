@@ -410,9 +410,6 @@ export class WorkflowsService {
     const where: Prisma.ReservationWhereInput = {
       id,
       ...(user.role === RoleName.CUSTOMER ? { customerId: user.userId } : {}),
-      ...(user.role === RoleName.WAITER ? {
-        table: { waiterAssignments: { some: { waiterId: user.userId, endedAt: null } } },
-      } : {}),
     };
     const row = await this.prisma.reservation.findFirst({
       where,
@@ -490,13 +487,7 @@ export class WorkflowsService {
       where:
         user.role === RoleName.CUSTOMER
           ? { customerId: user.userId }
-          : user.role === RoleName.WAITER
-            ? {
-                table: {
-                  waiterAssignments: { some: { waiterId: user.userId, endedAt: null } },
-                },
-              }
-            : {},
+          : {},
       orderBy: { reservationTime: 'asc' },
       select: {
         id: true,

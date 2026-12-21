@@ -131,13 +131,13 @@ function fixture() {
   };
 }
 
-describe('Assigned WAITER whole-line serving', () => {
-  it('serves the entire line, keeps a partial parent in progress, and records assignment evidence', async () => {
+describe('Unassigned WAITER whole-line serving', () => {
+  it('serves the entire line, keeps a partial parent in progress, and records serving audit', async () => {
     const f = fixture(); const result = await f.service.serveOrderItem('order', 'item-0', waiter);
     expect(result).toMatchObject({ quantity: 3, itemStatus: 'SERVED', orderStatus: 'IN_PROGRESS' });
     expect(f.state.items).toEqual(['SERVED', 'READY']); expect(f.state.audits).toHaveLength(1);
-    expect(f.state.audits[0]).toMatchObject({ data: { newValues: { assignmentId: 'assignment', orderId: 'order' }, userId: waiter.userId } });
-    expect(f.events.indexOf('order-lock')).toBeLessThan(f.events.indexOf('assignment-lock'));
+    expect(f.state.audits[0]).toMatchObject({ data: { newValues: { orderId: 'order', sessionId: 'session' }, userId: waiter.userId } });
+    expect(f.events).toContain('order-lock');
   });
   it('marks the parent served only when every eligible line is served', async () => {
     const f = fixture(); await f.service.serveOrderItem('order', 'item-0', waiter);
@@ -155,11 +155,11 @@ describe('Assigned WAITER whole-line serving', () => {
     const f = fixture(); await expect(f.service.serveOrderItem('order', 'item-0', { ...waiter, role })).rejects.toBeInstanceOf(ForbiddenException);
     expect(f.prisma.$transaction).not.toHaveBeenCalled();
   });
-  it('requires a current assignment rather than the original order waiter', async () => {
+  it('allows any active waiter to serve without requiring a table assignment', async () => {
     const f = fixture(); f.state.assigned = false;
-    await expect(f.service.serveOrderItem('order', 'item-0', waiter)).rejects.toBeInstanceOf(ForbiddenException);
-    const other = fixture(); await expect(other.service.serveOrderItem('order', 'item-0', { ...waiter, userId: 'other-waiter' })).rejects.toBeInstanceOf(ForbiddenException);
-    expect(f.state.items).toEqual(['READY', 'READY']);
+    await expect(f.service.serveOrderItem('order', 'item-0', waiter)).resolves.toMatchObject({ itemStatus: 'SERVED' });
+    await expect(f.service.serveOrderItem('order', 'item-1', { ...waiter, userId: 'other-waiter' })).resolves.toMatchObject({ orderStatus: 'SERVED' });
+    expect(f.state.items).toEqual(['SERVED', 'SERVED']);
   });
   it.each([OrderItemStatus.PENDING, OrderItemStatus.COOKING, OrderItemStatus.REJECTED])('rejects line state %s', async (status) => {
     const f = fixture(); f.state.items[0] = status;
@@ -204,44 +204,11 @@ describe('Assigned WAITER whole-line serving', () => {
     const f = fixture(); await Promise.all([f.service.serveOrderItem('order', 'item-0', waiter), f.service.serveOrderItem('order', 'item-1', waiter)]);
     expect(f.state.order).toBe('SERVED'); expect(f.state.items).toEqual(['SERVED', 'SERVED']); expect(f.state.audits).toHaveLength(2);
   });
-  it('holds an active assignment until a simulated serving commit', async () => {
-    const f = fixture(); f.pauseServe();
-    const serving = f.service.serveOrderItem('order', 'item-0', waiter); await f.locked;
-    const ending = f.service.endAssignment('assignment', manager); await f.endingStarted;
-    expect(f.state.assigned).toBe(true); f.releaseGate(); await Promise.all([serving, ending]);
-    expect(f.state.items[0]).toBe('SERVED'); expect(f.state.assigned).toBe(false);
-  });
-  it('rejects serving when simulated assignment ending wins first', async () => {
-    const f = fixture(); f.pauseEnd();
-    const ending = f.service.endAssignment('assignment', manager); await f.locked;
-    const serving = f.service.serveOrderItem('order', 'item-0', waiter);
-    const results = Promise.allSettled([ending, serving]); f.releaseGate();
-    const outcomes = await results; expect(outcomes[0]!.status).toBe('fulfilled'); expect(outcomes[1]!.status).toBe('rejected');
-    expect(f.state.items).toEqual(['READY', 'READY']); expect(f.state.assigned).toBe(false);
-  });
-  it('allows an already locked serving write to finish before a handoff', async () => {
-    const f = fixture(); f.pauseServe();
-    const serving = f.service.serveOrderItem('order', 'item-0', waiter);
-    await f.locked;
-    const handoff = f.service.reassignWaiter('assignment', { waiterId: 'relief', operationId: 'transfer' }, manager);
-    await f.endingStarted;
-    expect(f.state.replacement).toBe(false);
-    f.releaseGate();
-    await Promise.all([serving, handoff]);
-    expect(f.state.items[0]).toBe('SERVED');
-    expect(f.state.replacement).toBe(true);
-    await expect(f.service.serveOrderItem('order', 'item-1', waiter)).rejects.toThrow(ForbiddenException);
-  });
-  it('denies a queued serving write after handoff and admits the replacement', async () => {
-    const f = fixture(); f.pauseEnd();
-    const handoff = f.service.reassignWaiter('assignment', { waiterId: 'relief', operationId: 'transfer' }, manager);
-    await f.locked;
-    const serving = f.service.serveOrderItem('order', 'item-0', waiter);
-    f.releaseGate();
-    await Promise.all([handoff, expect(serving).rejects.toThrow(ForbiddenException)]);
-    expect(f.state.items[0]).toBe('READY');
-    await f.service.serveOrderItem('order', 'item-0', { ...waiter, userId: 'relief' });
-    expect(f.state.items[0]).toBe('SERVED');
+  it('continues allowing serving after legacy assignment handoff or termination', async () => {
+    const f = fixture();
+    await f.service.endAssignment('assignment', manager);
+    await expect(f.service.serveOrderItem('order', 'item-0', waiter)).resolves.toMatchObject({ itemStatus: 'SERVED' });
+    await expect(f.service.serveOrderItem('order', 'item-1', { ...waiter, userId: 'relief' })).resolves.toMatchObject({ orderStatus: 'SERVED' });
   });
   it('keeps partial serving ineligible for the existing billing service', async () => {
     const f = fixture(); await f.service.serveOrderItem('order', 'item-0', waiter);

@@ -5,6 +5,7 @@ export interface MyAttendanceRecord {
   shiftAssignmentId: string | null
   checkInTime: string | null
   checkOutTime: string | null
+  outOfSchedule?: boolean
   status: string
   shiftAssignment: {
     assignedDate: string | null
@@ -18,6 +19,11 @@ export const attendanceService = {
       Array.isArray(response.data) ? response.data : [],
     ),
 
+  checkIn: () =>
+    apiClient.post<MyAttendanceRecord>('/attendance/check-in', {}).then((response) => response.data),
+
   checkOut: (attendanceId: string) =>
-    apiClient.post(`/attendance/${attendanceId}/check-out`, {}).then((response) => response.data),
+    apiClient
+      .post<MyAttendanceRecord>(`/attendance/${attendanceId}/check-out`, {})
+      .then((response) => response.data),
 }
