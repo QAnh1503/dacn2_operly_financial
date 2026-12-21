@@ -308,6 +308,12 @@ export class AiService {
           name: true,
           price: true,
           category: { select: { name: true } },
+          recipes: {
+            select: {
+              quantityRequired: true,
+              inventoryItem: { select: { id: true, itemName: true, unit: true } },
+            },
+          },
         },
       }),
       this.prisma.orderItem.findMany({
@@ -371,6 +377,13 @@ export class AiService {
             daily.reduce((s, d) => s + d.predicted_demand, 0).toFixed(2),
           );
           const price = Number(item.price || 0);
+          const ingredients = (item.recipes ?? []).map((r) => ({
+            ingredientId: r.inventoryItem.id,
+            name: r.inventoryItem.itemName,
+            unit: r.inventoryItem.unit,
+            qtyPerServing: Number(r.quantityRequired),
+            totalRequired: Number((totalPredictedDemand * Number(r.quantityRequired)).toFixed(3)),
+          }));
           return {
             menuItemId: item.id,
             name: item.name,
@@ -379,6 +392,7 @@ export class AiService {
             history30: history,
             totalPredictedDemand,
             expectedRevenue: Number((totalPredictedDemand * price).toFixed(2)),
+            ingredients,
             daily,
           };
         } catch (error) {

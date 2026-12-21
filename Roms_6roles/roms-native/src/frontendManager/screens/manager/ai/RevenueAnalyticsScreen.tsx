@@ -575,17 +575,22 @@ export function RevenueAnalyticsScreen({ locale }: { locale: Locale }) {
                 )}
               </Text>
             ) : (
-              <ScrollView horizontal showsHorizontalScrollIndicator style={{ width: '100%' }}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator
+                style={{ width: '100%' }}
+                contentContainerStyle={{ flexGrow: 1 }}
+              >
                 <View style={ui.tableScroll}>
                   <View style={ui.tableHead}>
-                    <Text style={[ui.th, { width: 42, flex: 0 }]}>{copy(locale, 'Rank', 'Hạng')}</Text>
-                    <Text style={[ui.th, { width: 150, flex: 0 }]}>{copy(locale, 'Dish Name', 'Tên món')}</Text>
-                    <Text style={[ui.th, { width: 110, flex: 0 }]}>{copy(locale, 'Category', 'Danh mục')}</Text>
-                    <Text style={[ui.th, { width: 75, flex: 0, textAlign: 'right' }]}>{copy(locale, 'Units Sold', 'Đã bán')}</Text>
-                    <Text style={[ui.th, { width: 90, flex: 0, textAlign: 'right' }]}>{copy(locale, 'Gross Revenue', 'Tổng doanh thu')}</Text>
-                    <Text style={[ui.th, { width: 78, flex: 0, textAlign: 'right' }]}>{copy(locale, 'Avg Price / Unit', 'Giá TB / món')}</Text>
-                    <Text style={[ui.th, { width: 110, flex: 0 }]}>{copy(locale, 'Revenue Share', 'Tỷ trọng')}</Text>
-                    <Text style={[ui.th, { width: 100, flex: 0 }]}>{copy(locale, 'Classification', 'Phân loại')}</Text>
+                    <Text style={[ui.th, { flex: 0.5, minWidth: 42 }]}>{copy(locale, 'Rank', 'Hạng')}</Text>
+                    <Text style={[ui.th, { flex: 2.2, minWidth: 150 }]}>{copy(locale, 'Dish Name', 'Tên món')}</Text>
+                    <Text style={[ui.th, { flex: 1.2, minWidth: 100 }]}>{copy(locale, 'Category', 'Danh mục')}</Text>
+                    <Text style={[ui.th, { flex: 1.0, minWidth: 75, textAlign: 'right' }]}>{copy(locale, 'Units Sold', 'Đã bán')}</Text>
+                    <Text style={[ui.th, { flex: 1.2, minWidth: 95, textAlign: 'right' }]}>{copy(locale, 'Gross Revenue', 'Tổng doanh thu')}</Text>
+                    <Text style={[ui.th, { flex: 1.1, minWidth: 85, textAlign: 'right' }]}>{copy(locale, 'Avg Price / Unit', 'Giá TB / món')}</Text>
+                    <Text style={[ui.th, { flex: 1.5, minWidth: 120 }]}>{copy(locale, 'Revenue Share', 'Tỷ trọng')}</Text>
+                    <Text style={[ui.th, { flex: 1.3, minWidth: 110 }]}>{copy(locale, 'Classification', 'Phân loại')}</Text>
                   </View>
 
                   {filtered.map((dish, index) => {
@@ -629,8 +634,8 @@ export function RevenueAnalyticsScreen({ locale }: { locale: Locale }) {
                           },
                         ]}
                       >
-                        <Text style={[ui.td, { width: 42, flex: 0, color: '#9298A3' }]}>#{index + 1}</Text>
-                        <View style={{ width: 150 }}>
+                        <Text style={[ui.td, { flex: 0.5, minWidth: 42, color: '#9298A3' }]}>#{index + 1}</Text>
+                        <View style={{ flex: 2.2, minWidth: 150 }}>
                           <Text numberOfLines={1} style={[ui.td, { flex: 0, fontWeight: '700', color: '#22262D' }]}>
                             {dish.dishName}
                           </Text>
@@ -638,23 +643,23 @@ export function RevenueAnalyticsScreen({ locale }: { locale: Locale }) {
                             {copy(locale, 'Unit rank', 'Hạng sản lượng')} #{dish.rank}
                           </Text>
                         </View>
-                        <Text numberOfLines={1} style={[ui.td, { width: 110, flex: 0, color: '#6E7580' }]}>
+                        <Text numberOfLines={1} style={[ui.td, { flex: 1.2, minWidth: 100, color: '#6E7580' }]}>
                           {locale === 'VI' ? (categoryVi[catName] ?? catName) : catName}
                         </Text>
-                        <Text style={[ui.td, { width: 75, flex: 0, textAlign: 'right' }]}>{dish.quantitySold.toLocaleString()}</Text>
-                        <Text style={[ui.td, { width: 90, flex: 0, textAlign: 'right', fontWeight: '800', color: '#E96500' }]}>
+                        <Text style={[ui.td, { flex: 1.0, minWidth: 75, textAlign: 'right' }]}>{dish.quantitySold.toLocaleString()}</Text>
+                        <Text style={[ui.td, { flex: 1.2, minWidth: 95, textAlign: 'right', fontWeight: '800', color: '#E96500' }]}>
                           {format(dish.grossRevenue)}
                         </Text>
-                        <Text style={[ui.td, { width: 78, flex: 0, textAlign: 'right' }]}>
+                        <Text style={[ui.td, { flex: 1.1, minWidth: 85, textAlign: 'right' }]}>
                           {avgUnit > 0 ? format(avgUnit) : '—'}
                         </Text>
-                        <View style={{ width: 110, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <View style={{ flex: 1.5, minWidth: 120, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                           <View style={ui.shareTrack}>
                             <View style={[ui.shareFill, { width: `${Math.min(100, share * 4)}%` as any }]} />
                           </View>
-                          <Text style={{ fontSize: 8, color: '#68707C', width: 28 }}>{share.toFixed(1)}%</Text>
+                          <Text style={{ fontSize: 8, color: '#68707C', width: 32 }}>{share.toFixed(1)}%</Text>
                         </View>
-                        <View style={{ width: 100 }}>
+                        <View style={{ flex: 1.3, minWidth: 110 }}>
                           <Tag tone={tone as 'green' | 'orange' | 'red' | 'gray'}>{locale === 'VI' ? kindVi : kind}</Tag>
                         </View>
                       </Pressable>
@@ -751,7 +756,7 @@ const ui = StyleSheet.create({
   categoryPillText: { fontSize: 9, color: '#666E79' },
   categoryPillActive: { backgroundColor: '#FFF2E8' },
   categoryPillActiveText: { color: '#D95D00', fontWeight: '700' },
-  tableScroll: { width: 815 },
+  tableScroll: { minWidth: 815, width: '100%', flex: 1 },
   tableHead: {
     flexDirection: 'row',
     alignItems: 'center',

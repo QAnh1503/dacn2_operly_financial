@@ -8,12 +8,15 @@ import {
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from 'react-native'
 import { useNavigation, useRoute } from '@react-navigation/native'
+import { useQuery } from '@tanstack/react-query'
 import {
   ArrowRight,
   CalendarCheck,
   Info,
+  MapPin,
   Minus,
   Plus,
   ShoppingBag,
@@ -39,6 +42,8 @@ export default function CartScreen() {
   const navigation = useNavigation<any>()
   const route = useRoute<any>()
   const { t } = useClientLocale()
+  const { width } = useWindowDimensions()
+  const isCompactMobile = width < 400
 
   const {
     items,
@@ -49,6 +54,16 @@ export default function CartScreen() {
 
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState('')
+  const [selectedTableId, setSelectedTableId] = useState<string | null>(null)
+
+  const tablesQuery = useQuery({
+    queryKey: ['customer', 'tables'],
+    queryFn: orderService.getCustomerTables,
+  })
+  const customerTables = useMemo(
+    () => (Array.isArray(tablesQuery.data) ? tablesQuery.data : []).filter((tb: any) => tb.status === 'AVAILABLE' || tb.status === 'OCCUPIED'),
+    [tablesQuery.data],
+  )
 
   // Lấy tableId được truyền từ màn hình QR / bàn ăn.
   const tableId = route.params?.tableId
@@ -130,6 +145,39 @@ export default function CartScreen() {
                 'Không thể gửi đơn gọi món. Vui lòng thử lại hoặc nhờ nhân viên phục vụ hỗ trợ.',
                 'We could not send your order. Please try again or ask a waiter for help.',
               ),
+      )
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  const handleDineInAtTable = async () => {
+    if (items.length === 0 || isSubmitting) return
+    if (!selectedTableId) {
+      setSubmitError(t('Vui lòng chọn bàn bạn đang ngồi trước khi gọi món.', 'Please select the table you are seated at first.'))
+      return
+    }
+    setSubmitError('')
+    try {
+      setIsSubmitting(true)
+      const order = await orderService.createCustomerDineInOrder({
+        tableId: selectedTableId,
+        items: items.map(({ menuItem, quantity }) => ({
+          menuItemId: menuItem.id,
+          quantity,
+        })),
+      })
+      clearCart()
+      navigation.navigate(ROUTES.CLIENT.ORDER_STATUS, {
+        tableId: selectedTableId,
+        orderId: order.id,
+      })
+    } catch (error: any) {
+      const message = error?.response?.data?.message
+      setSubmitError(
+        Array.isArray(message)
+          ? message.join(', ')
+          : message || t('Không thể gửi đơn gọi món tại bàn.', 'Could not place dine-in order.'),
       )
     } finally {
       setIsSubmitting(false)
@@ -380,46 +428,110 @@ export default function CartScreen() {
               </View>
             )}
 
+            {/* DINE-IN TABLE PICKER */}
+            {!isDineIn && (
+              <View style={{ marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: '#F5F5F4' }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 }}>
+                  <MapPin size={15} color="#EA580C" />
+                  <Text style={{ fontSize: 13, fontWeight: '700', color: '#292524' }}>
+                    {t('Chọn bàn nếu bạn đang ngồi tại nhà hàng:', 'Select your table if dining in:')}
+                  </Text>
+                </View>
+
+                {tablesQuery.isLoading ? (
+                  <ActivityIndicator size="small" color="#F97316" style={{ alignSelf: 'flex-start', marginBottom: 10 }} />
+                ) : customerTables.length === 0 ? (
+                  <Text style={{ fontSize: 12, color: '#78716C', marginBottom: 10 }}>
+                    {t('Không tải được danh sách bàn. Vui lòng thử lại.', 'Could not load tables. Please try again.')}
+                  </Text>
+                ) : (
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: 10 }}>
+                    {customerTables.map((tb: any) => {
+                      const active = selectedTableId === tb.id
+                      return (
+                        <Pressable
+                          key={tb.id}
+                          onPress={() => setSelectedTableId(tb.id)}
+                          style={{
+                            paddingHorizontal: 12,
+                            paddingVertical: 8,
+                            borderRadius: 10,
+                            borderWidth: 1,
+                            borderColor: active ? '#F97316' : '#E7E5E4',
+                            backgroundColor: active ? '#FFF7ED' : '#FFFFFF',
+                          }}
+                        >
+                          <Text style={{ fontSize: 12, fontWeight: '700', color: active ? '#EA580C' : '#44403C' }}>
+                            {t(`Bàn ${tb.tableNumber}`, `Table ${tb.tableNumber}`)} ({tb.capacity} {t('chỗ', 'seats')})
+                          </Text>
+                        </Pressable>
+                      )
+                    })}
+                  </ScrollView>
+                )}
+              </View>
+            )}
+
             {/* CHECKOUT */}
-            <Pressable
-              onPress={handleCheckout}
-              disabled={isSubmitting}
-              style={({ pressed }) => [
-                styles.checkoutButton,
-                (pressed || isSubmitting) && styles.checkoutButtonPressed,
-              ]}
-            >
-              {isSubmitting ? (
-                <>
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                  <Text style={styles.checkoutText}>
-                    {t('Đang gửi gọi món...', 'Sending order...')}
+            {isDineIn ? (
+              <Pressable
+                onPress={handleCheckout}
+                disabled={isSubmitting}
+                style={({ pressed }) => [
+                  styles.checkoutButton,
+                  (pressed || isSubmitting) && styles.checkoutButtonPressed,
+                ]}
+              >
+                {isSubmitting ? (
+                  <>
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                    <Text style={styles.checkoutText}>
+                      {t('Đang gửi gọi món...', 'Sending order...')}
+                    </Text>
+                  </>
+                ) : (
+                  <>
+                    <Utensils size={18} color="#FFFFFF" />
+                    <Text style={styles.checkoutText}>
+                      {t('Gửi gọi món vào bếp', 'Place Order')}
+                    </Text>
+                    <ArrowRight size={18} color="#FFFFFF" />
+                  </>
+                )}
+              </Pressable>
+            ) : (
+              <View style={{ flexDirection: 'row', gap: isCompactMobile ? 8 : 12, marginTop: 8 }}>
+                <Pressable
+                  onPress={handleCheckout}
+                  disabled={isSubmitting}
+                  style={({ pressed }) => [
+                    styles.checkoutButton,
+                    { flex: 1, marginTop: 0, paddingHorizontal: isCompactMobile ? 8 : 12 },
+                    (pressed || isSubmitting) && styles.checkoutButtonPressed,
+                  ]}
+                >
+                  <CalendarCheck size={16} color="#FFFFFF" />
+                  <Text style={[styles.checkoutText, { fontSize: isCompactMobile ? 12 : 13, textAlign: 'center' }]} numberOfLines={2}>
+                    {t('Đặt bàn trước', 'Proceed to Reservation')}
                   </Text>
-                </>
-              ) : isDineIn ? (
-                <>
-                  <Utensils size={18} color="#FFFFFF" />
-                  <Text style={styles.checkoutText}>
-                    {t(
-                      'Gửi gọi món vào bếp',
-                      'Place Order',
-                    )}
+                </Pressable>
+
+                <Pressable
+                  onPress={handleDineInAtTable}
+                  disabled={isSubmitting}
+                  style={({ pressed }) => [
+                    styles.checkoutButton,
+                    { flex: 1, marginTop: 0, backgroundColor: '#1C1917', paddingHorizontal: isCompactMobile ? 8 : 12 },
+                    (pressed || isSubmitting) && styles.checkoutButtonPressed,
+                  ]}
+                >
+                  <Utensils size={16} color="#FFFFFF" />
+                  <Text style={[styles.checkoutText, { fontSize: isCompactMobile ? 12 : 13, textAlign: 'center' }]} numberOfLines={2}>
+                    {t('Gọi món tại bàn', 'Order at Selected Table')}
                   </Text>
-                  <ArrowRight size={18} color="#FFFFFF" />
-                </>
-              ) : (
-                <>
-                  <CalendarCheck size={18} color="#FFFFFF" />
-                  <Text style={styles.checkoutText}>
-                    {t(
-                      'Tiếp tục đặt bàn với món đã chọn',
-                      'Proceed to Reservation',
-                    )}
-                  </Text>
-                  <ArrowRight size={18} color="#FFFFFF" />
-                </>
-              )}
-            </Pressable>
+                </Pressable>
+              </View>
+            )}
 
             {/* DINE-IN HINT */}
             {!isDineIn && (

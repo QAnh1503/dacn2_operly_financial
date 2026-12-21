@@ -57,6 +57,27 @@ function DetailDrawer({
           </View>
 
           <Panel
+            title={copy(locale, 'Required Ingredients for Forecast', 'Nguyên liệu cần chuẩn bị theo dự báo')}
+            description={copy(locale, 'Calculated from dish BOM recipe × predicted portions.', 'Tính từ định mức công thức món × sản lượng dự báo.')}
+          >
+            {dish.ingredients?.length ? (
+              dish.ingredients.map((ing) => (
+                <View key={ing.ingredientId} style={drawer.barRow}>
+                  <Text style={[drawer.barLabel, { width: 120 }]}>{ing.name}</Text>
+                  <Text style={[drawer.value, { flex: 1, textAlign: 'left', color: '#64748B', fontWeight: '600' }]}>
+                    {ing.qtyPerServing} {ing.unit}/portion
+                  </Text>
+                  <Text style={[drawer.value, { width: 80, color: '#FF6B00' }]}>
+                    {ing.totalRequired.toFixed(2)} {ing.unit}
+                  </Text>
+                </View>
+              ))
+            ) : (
+              <Text style={styles.muted}>{copy(locale, 'No recipe configured for this dish.', 'Chưa có công thức nguyên liệu cho món này.')}</Text>
+            )}
+          </Panel>
+
+          <Panel
             title={copy(locale, '30-day historical demand (by week)', 'Lịch sử nhu cầu 30 ngày (theo tuần)')}
             description={copy(locale, 'Actual units served from PostgreSQL.', 'Số phần thực tế đã phục vụ từ PostgreSQL.')}
           >
@@ -264,6 +285,11 @@ export function DemandForecastingScreen({ locale, horizon = 0 }: { locale: Local
                       <View style={{ flex: 2 }}>
                         <Text style={[styles.td, styles.bold, { flex: 0 }]}>{dish.name}</Text>
                         <Text style={styles.muted}>{dish.category}</Text>
+                        {dish.ingredients?.length ? (
+                          <Text style={[styles.muted, { color: '#EA580C', marginTop: 3 }]} numberOfLines={2}>
+                            {dish.ingredients.map((ing) => `${ing.name}: ${ing.totalRequired.toFixed(2)}${ing.unit}`).join(' · ')}
+                          </Text>
+                        ) : null}
                       </View>
                       <View style={{ flex: 1.3 }}>
                         <Tag tone="orange">{number(dish.totalPredictedDemand)} {copy(locale, 'portions', 'phần')}</Tag>

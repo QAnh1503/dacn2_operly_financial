@@ -4,11 +4,13 @@
 import { useMemo, useState } from 'react'
 import { ActivityIndicator, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions, type ViewStyle } from 'react-native'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChefHat, Eye, EyeOff, Pencil, Plus, Search, Sparkles, Trash2, X } from 'lucide-react-native'
+import { ChefHat, ChevronLeft, ChevronRight, Eye, EyeOff, Pencil, Plus, Search, Sparkles, Trash2, X } from 'lucide-react-native'
 import type { Locale } from '../../../i18n/translations'
 import { menuService } from '@/services/modules/menuService'
+import { inventoryService } from '@/services/modules/inventoryService'
 import { copy, Panel, ScreenFrame, Stat, styles } from '../ai/shared'
 
+const PAGE_SIZE = 8
 const FALLBACK_IMG = 'https://images.unsplash.com/photo-1579871494447-9811cf80d66c?w=700&auto=format&fit=crop&q=80'
 
 const formatPrice = (amount: number | string) =>
@@ -39,6 +41,7 @@ export function MenuManagementScreen({ locale }: { locale: Locale }) {
 
   const [category, setCategory] = useState('All')
   const [query, setQuery] = useState('')
+  const [page, setPage] = useState(1)
   const [recipeDish, setRecipeDish] = useState<any | null>(null)
   const [formOpen, setFormOpen] = useState(false)
   const [editingDish, setEditingDish] = useState<any | null>(null)
@@ -50,6 +53,7 @@ export function MenuManagementScreen({ locale }: { locale: Locale }) {
   const [description, setDescription] = useState('')
   const [imageUrl, setImageUrl] = useState('')
   const [isRecommendable, setIsRecommendable] = useState(true)
+  const [recipeRows, setRecipeRows] = useState<{ inventoryItemId: string; quantityRequired: string }[]>([])
   const [errorText, setErrorText] = useState('')
 
   const menuQuery = useQuery({
@@ -60,6 +64,11 @@ export function MenuManagementScreen({ locale }: { locale: Locale }) {
   const categoriesQuery = useQuery({
     queryKey: ['manager', 'categories'],
     queryFn: () => menuService.getCategoriesManage(),
+  })
+
+  const inventoryQuery = useQuery({
+    queryKey: ['manager', 'inventory-items'],
+    queryFn: () => inventoryService.getAll(),
   })
 
   const toggleMutation = useMutation({
@@ -97,9 +106,10 @@ export function MenuManagementScreen({ locale }: { locale: Locale }) {
 
   const items = useMemo(() => (Array.isArray(menuQuery.data) ? menuQuery.data : []), [menuQuery.data])
   const categoryList = useMemo(() => (Array.isArray(categoriesQuery.data) ? categoriesQuery.data : []), [categoriesQuery.data])
+  const inventoryList = useMemo(() => (Array.isArray(inventoryQuery.data) ? inventoryQuery.data : []), [inventoryQuery.data])
   const categories = useMemo(() => ['All', ...categoryList.map((c: any) => c.name)], [categoryList])
 
-  const shown = useMemo(
+  const filtered = useMemo(
     () =>
       items.filter(
         (item: any) =>
@@ -108,6 +118,10 @@ export function MenuManagementScreen({ locale }: { locale: Locale }) {
       ),
     [items, category, query],
   )
+
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
+  const safePage = Math.min(page, pageCount)
+  const shown = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
 
   const openAdd = () => {
     setEditingDish(null)
@@ -118,6 +132,7 @@ export function MenuManagementScreen({ locale }: { locale: Locale }) {
     setDescription('')
     setImageUrl('')
     setIsRecommendable(true)
+    setRecipeRows(inventoryList[0] ? [{ inventoryItemId: inventoryList[0].id, quantityRequired: '0.100' }] : [])
     setErrorText('')
     setFormOpen(true)
   }
@@ -131,8 +146,23 @@ export function MenuManagementScreen({ locale }: { locale: Locale }) {
     setDescription(item.description ?? '')
     setImageUrl(item.imageUrl ?? '')
     setIsRecommendable(Boolean(item.isRecommendable))
+    setRecipeRows(
+      Array.isArray(item.recipes)
+        ? item.recipes.map((r: any) => ({
+            inventoryItemId: r.inventoryItemId,
+            quantityRequired: String(r.quantityRequired ?? '0.1'),
+          }))
+        : [],
+    )
     setErrorText('')
     setFormOpen(true)
+  }
+
+  const addRecipeRow = () => {
+    const used = new Set(recipeRows.map((r) => r.inventoryItemId))
+    const nextInv = inventoryList.find((inv: any) => !used.has(inv.id)) ?? inventoryList[0]
+    if (!nextInv) return
+    setRecipeRows((prev) => [...prev, { inventoryItemId: nextInv.id, quantityRequired: '0.100' }])
   }
 
   const handleSave = () => {
@@ -143,6 +173,18 @@ export function MenuManagementScreen({ locale }: { locale: Locale }) {
       setErrorText(copy(locale, 'Enter valid dish name, category, and price.', 'Nhập tên món, danh mục và giá hợp lệ.'))
       return
     }
+    const validRecipes = recipeRows
+      .filter((r) => r.inventoryItemId && Number(r.quantityRequired) > 0)
+      .map((r) => ({
+        inventoryItemId: r.inventoryItemId,
+        quantityRequired: Number(Number(r.quantityRequired).toFixed(3)),
+      }))
+    const uniqueInv = new Set(validRecipes.map((r) => r.inventoryItemId))
+    if (uniqueInv.size !== validRecipes.length) {
+      setErrorText(copy(locale, 'Each ingredient can only appear once in the recipe.', 'Mỗi nguyên liệu chỉ được chọn 1 lần trong công thức.'))
+      return
+    }
+
     saveMutation.mutate({
       categoryId: targetCat,
       name: name.trim(),
@@ -151,6 +193,7 @@ export function MenuManagementScreen({ locale }: { locale: Locale }) {
       ...(c !== undefined && Number.isFinite(c) && c >= 0 ? { costPrice: c } : {}),
       ...(imageUrl.trim() ? { imageUrl: imageUrl.trim() } : {}),
       isRecommendable,
+      ...(validRecipes.length ? { recipeItems: validRecipes } : {}),
     })
   }
 
@@ -193,7 +236,10 @@ export function MenuManagementScreen({ locale }: { locale: Locale }) {
               placeholder={copy(locale, 'Search dishes...', 'Tìm món...')}
               placeholderTextColor="#9298A3"
               value={query}
-              onChangeText={setQuery}
+              onChangeText={(txt) => {
+                setQuery(txt)
+                setPage(1)
+              }}
               style={[menuStyles.input, webInputReset]}
             />
           </View>
@@ -208,7 +254,10 @@ export function MenuManagementScreen({ locale }: { locale: Locale }) {
             <Pressable
               key={option}
               accessibilityRole="button"
-              onPress={() => setCategory(option)}
+              onPress={() => {
+                setCategory(option)
+                setPage(1)
+              }}
               style={[
                 menuStyles.filter,
                 {
@@ -331,6 +380,30 @@ export function MenuManagementScreen({ locale }: { locale: Locale }) {
             )
           })}
         </View>
+
+        {pageCount > 1 ? (
+          <View style={menuStyles.paginationRow}>
+            <Pressable
+              disabled={safePage <= 1}
+              onPress={() => setPage((p) => Math.max(1, p - 1))}
+              style={[menuStyles.pageBtn, safePage <= 1 && { opacity: 0.5 }]}
+            >
+              <ChevronLeft size={14} color={safePage <= 1 ? '#CBD5E1' : '#374151'} />
+              <Text style={menuStyles.pageBtnText}>{copy(locale, 'Prev', 'Trước')}</Text>
+            </Pressable>
+            <Text style={menuStyles.pageInfo}>
+              {copy(locale, `Page ${safePage} / ${pageCount}`, `Trang ${safePage} / ${pageCount}`)} ({filtered.length})
+            </Text>
+            <Pressable
+              disabled={safePage >= pageCount}
+              onPress={() => setPage((p) => Math.min(pageCount, p + 1))}
+              style={[menuStyles.pageBtn, safePage >= pageCount && { opacity: 0.5 }]}
+            >
+              <Text style={menuStyles.pageBtnText}>{copy(locale, 'Next', 'Sau')}</Text>
+              <ChevronRight size={14} color={safePage >= pageCount ? '#CBD5E1' : '#374151'} />
+            </Pressable>
+          </View>
+        ) : null}
       </Panel>
 
       {/* BOM Recipe Modal */}
@@ -350,7 +423,7 @@ export function MenuManagementScreen({ locale }: { locale: Locale }) {
                 <View key={r.inventoryItemId ?? idx} style={menuStyles.recipeRow}>
                   <Text style={menuStyles.recipeName}>{r.inventoryItem?.itemName ?? r.inventoryItemId}</Text>
                   <Text style={menuStyles.recipeQuantity}>
-                    {Number(r.quantityRequired).toFixed(3)} {r.inventoryItem?.unit ?? 'unit'}
+                    {Number(r.quantityRequired).toFixed(3)} {r.inventoryItem?.unit ?? 'kg'}
                   </Text>
                 </View>
               ))
@@ -365,7 +438,7 @@ export function MenuManagementScreen({ locale }: { locale: Locale }) {
       <Modal visible={formOpen} transparent animationType="fade" onRequestClose={() => setFormOpen(false)}>
         <View style={menuStyles.overlay}>
           <Pressable onPress={() => setFormOpen(false)} style={menuStyles.backdrop} />
-          <ScrollView style={[menuStyles.modal, modalShadow]} contentContainerStyle={{ paddingBottom: 10 }}>
+          <ScrollView style={[menuStyles.modal, modalShadow]} contentContainerStyle={{ paddingBottom: 14 }}>
             <View style={menuStyles.modalHead}>
               <Text style={menuStyles.modalTitle}>
                 {editingDish ? copy(locale, 'Edit Menu Item', 'Chỉnh sửa món ăn') : copy(locale, 'Add Menu Item', 'Thêm món ăn mới')}
@@ -411,9 +484,59 @@ export function MenuManagementScreen({ locale }: { locale: Locale }) {
             ) : null}
 
             <Text style={menuStyles.fieldLabel}>{copy(locale, 'Description', 'Mô tả')}</Text>
-            <TextInput value={description} onChangeText={setDescription} multiline placeholder={copy(locale, 'Dish description...', 'Mô tả món ăn...')} style={[menuStyles.field, { height: 68, paddingTop: 8 }, webInputReset]} />
+            <TextInput value={description} onChangeText={setDescription} multiline placeholder={copy(locale, 'Dish description...', 'Mô tả món ăn...')} style={[menuStyles.field, { height: 60, paddingTop: 8 }, webInputReset]} />
 
-            <Pressable onPress={() => setIsRecommendable((v) => !v)} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+            {/* Recipe Ingredients (kg) */}
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+              <Text style={menuStyles.fieldLabel}>{copy(locale, 'Recipe Ingredients (kg)', 'Nguyên liệu chế biến (kg)')}</Text>
+              <Pressable onPress={addRecipeRow} style={menuStyles.addRecipeBtn}>
+                <Plus size={12} color="#EA580C" />
+                <Text style={menuStyles.addRecipeText}>{copy(locale, 'Add ingredient', 'Thêm nguyên liệu')}</Text>
+              </Pressable>
+            </View>
+
+            {recipeRows.map((row, idx) => (
+              <View key={idx} style={menuStyles.recipeInputRow}>
+                <View style={{ flex: 1 }}>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 5 }}>
+                    {inventoryList.map((inv: any) => (
+                      <Pressable
+                        key={inv.id}
+                        onPress={() =>
+                          setRecipeRows((prev) =>
+                            prev.map((r, i) => (i === idx ? { ...r, inventoryItemId: inv.id } : r)),
+                          )
+                        }
+                        style={[
+                          menuStyles.ingChip,
+                          row.inventoryItemId === inv.id && menuStyles.ingChipActive,
+                        ]}
+                      >
+                        <Text style={[menuStyles.ingChipText, row.inventoryItemId === inv.id && { color: '#EA580C' }]}>
+                          {inv.itemName}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </ScrollView>
+                </View>
+                <TextInput
+                  value={row.quantityRequired}
+                  onChangeText={(val) =>
+                    setRecipeRows((prev) =>
+                      prev.map((r, i) => (i === idx ? { ...r, quantityRequired: val } : r)),
+                    )
+                  }
+                  keyboardType="decimal-pad"
+                  placeholder="kg"
+                  style={menuStyles.qtyInput}
+                />
+                <Pressable onPress={() => setRecipeRows((prev) => prev.filter((_, i) => i !== idx))} style={{ padding: 4 }}>
+                  <Trash2 size={14} color="#DC2626" />
+                </Pressable>
+              </View>
+            ))}
+
+            <Pressable onPress={() => setIsRecommendable((v) => !v)} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6, marginBottom: 12 }}>
               <View style={[menuStyles.switch, { backgroundColor: isRecommendable ? '#FF6B00' : '#C7CBD1' }]}>
                 <View style={[menuStyles.knob, { alignSelf: isRecommendable ? 'flex-end' : 'flex-start' }]} />
               </View>
@@ -467,12 +590,16 @@ const menuStyles = StyleSheet.create({
   ingredBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, height: 34, paddingHorizontal: 10, borderRadius: 9, borderWidth: 1, borderColor: '#FDE68A', backgroundColor: '#FFFBEB' },
   ingredBtnText: { fontSize: 11, fontWeight: '700', color: '#B45309' },
   iconBtn: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', borderRadius: 9, borderWidth: 1, borderColor: '#E5E7EB', backgroundColor: '#FFFFFF' },
+  paginationRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 16, paddingTop: 12, borderTopWidth: 1, borderColor: '#F0F1F3' },
+  pageBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 8, borderWidth: 1, borderColor: '#E5E7EB', backgroundColor: '#FFFFFF' },
+  pageBtnText: { fontSize: 10, fontWeight: '700', color: '#374151' },
+  pageInfo: { fontSize: 10, fontWeight: '700', color: '#6B7280' },
   meta: { fontSize: 10, color: '#9298A3', marginTop: 4 },
   switch: { width: 34, height: 20, justifyContent: 'center', borderRadius: 10, padding: 2 },
   knob: { width: 16, height: 16, borderRadius: 8, backgroundColor: '#FFFFFF' },
   overlay: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 16, backgroundColor: 'rgba(15,15,18,.4)' },
   backdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
-  modal: { width: '100%', maxWidth: 480, maxHeight: '92%', padding: 20, borderRadius: 16, backgroundColor: '#FFFFFF' },
+  modal: { width: '100%', maxWidth: 520, maxHeight: '92%', padding: 20, borderRadius: 16, backgroundColor: '#FFFFFF' },
   modalHead: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 14 },
   modalTitle: { fontSize: 16, fontWeight: '800', color: '#0F0F12' },
   recipeRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 10, borderTopWidth: 1, borderColor: '#F0F1F3' },
@@ -480,5 +607,12 @@ const menuStyles = StyleSheet.create({
   recipeQuantity: { fontSize: 12, fontWeight: '800', color: '#FF6B00' },
   fieldLabel: { fontSize: 11, fontWeight: '700', color: '#4B5563', marginBottom: 5 },
   field: { height: 38, borderWidth: 1, borderColor: '#E5E7EB', borderRadius: 8, paddingHorizontal: 10, marginBottom: 11, color: '#111827', backgroundColor: '#FFFFFF' },
+  addRecipeBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 7, backgroundColor: '#FFF3E8' },
+  addRecipeText: { fontSize: 10, fontWeight: '700', color: '#EA580C' },
+  recipeInputRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8, padding: 8, borderRadius: 9, borderWidth: 1, borderColor: '#ECEEF1', backgroundColor: '#FAFAFA' },
+  ingChip: { paddingHorizontal: 8, paddingVertical: 5, borderRadius: 6, borderWidth: 1, borderColor: '#E5E7EB', backgroundColor: '#FFFFFF' },
+  ingChipActive: { borderColor: '#FF6B00', backgroundColor: '#FFF3E8' },
+  ingChipText: { fontSize: 10, fontWeight: '600', color: '#4B5563' },
+  qtyInput: { width: 64, height: 32, borderWidth: 1, borderColor: '#E5E7EB', borderRadius: 7, paddingHorizontal: 8, fontSize: 11, color: '#111827', backgroundColor: '#FFFFFF', textAlign: 'right' },
   addSubmit: { padding: 12, borderRadius: 9, alignItems: 'center', backgroundColor: '#FF6B00', marginTop: 4 },
 })

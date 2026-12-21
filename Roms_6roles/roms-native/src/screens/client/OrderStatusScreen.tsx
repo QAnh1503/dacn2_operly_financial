@@ -1,5 +1,5 @@
 
-import React, { useCallback, useEffect } from 'react'
+import React, { useCallback, useEffect, useState } from 'react'
 import {
   ActivityIndicator,
   Pressable,
@@ -10,11 +10,12 @@ import {
   View,
 } from 'react-native'
 import { useNavigation, useRoute } from '@react-navigation/native'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   ChefHat,
   CheckCircle2,
   Clock,
+  CreditCard,
   RefreshCw,
   UtensilsCrossed,
   AlertCircle,
@@ -66,6 +67,7 @@ export default function OrderStatusScreen() {
   const { t } = useClientLocale()
 
   const { tableId, orderId } = (route.params ?? {}) as OrderStatusRouteParams
+  const [paymentRequested, setPaymentRequested] = useState(false)
 
   const {
     data: order,
@@ -74,10 +76,20 @@ export default function OrderStatusScreen() {
     isRefetching,
     refetch,
   } = useQuery({
-    queryKey: orderId ? queryKeys.orders.byId(orderId) : queryKeys.orders.byTable(tableId ?? ''),
-    queryFn: () => orderId ? orderService.getById(orderId) : orderService.getByTable(tableId!),
-    enabled: Boolean(orderId || tableId),
-    refetchInterval: 2000,
+    queryKey: orderId ? queryKeys.orders.byId(orderId) : ['customer', 'active-order', tableId ?? 'any'],
+    queryFn: async () => {
+      if (orderId) return orderService.getById(orderId)
+      const activeList = await orderService.getCustomerActiveOrders(tableId)
+      return activeList[0] ?? null
+    },
+    refetchInterval: 3000,
+  })
+
+  const paymentMutation = useMutation({
+    mutationFn: (sessionId: string) => orderService.customerCallForPayment(sessionId),
+    onSuccess: () => {
+      setPaymentRequested(true)
+    },
   })
 
   const refreshOrder = useCallback(() => {
@@ -116,9 +128,12 @@ export default function OrderStatusScreen() {
   }
 
   const handleAddMore = () => {
-    if (!tableId) return
-
-    navigation.navigate(ROUTES.CLIENT.MENU, { tableId })
+    const activeTableId = tableId ?? (order as any)?.session?.table?.id
+    if (!activeTableId) {
+      navigation.navigate(ROUTES.CLIENT.MENU)
+      return
+    }
+    navigation.navigate(ROUTES.CLIENT.MENU, { tableId: activeTableId })
   }
 
   return (
@@ -342,14 +357,49 @@ export default function OrderStatusScreen() {
         )}
 
         {/* Actions */}
+        {order && (order as any).sessionId && orderStatus !== 'COMPLETED' && orderStatus !== 'CANCELLED' && (
+          <View style={{ marginTop: 10, marginBottom: 6 }}>
+            {paymentRequested ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, padding: 14, borderRadius: 12, backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#BBF7D0' }}>
+                <CheckCircle2 size={18} color="#15803D" />
+                <Text style={{ flex: 1, fontSize: 13, fontWeight: '700', color: '#15803D' }}>
+                  {t('Đã gửi yêu cầu thanh toán đến Thu ngân! Vui lòng đợi trong giây lát.', 'Payment request sent to Cashier! Please wait a moment.')}
+                </Text>
+              </View>
+            ) : (
+              <Pressable
+                onPress={() => paymentMutation.mutate((order as any).sessionId)}
+                disabled={paymentMutation.isPending}
+                style={({ pressed }) => [
+                  {
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 8,
+                    paddingVertical: 14,
+                    borderRadius: 12,
+                    backgroundColor: '#1C1917',
+                    opacity: paymentMutation.isPending ? 0.6 : pressed ? 0.9 : 1,
+                  },
+                ]}
+              >
+                <CreditCard size={18} color="#FFFFFF" />
+                <Text style={{ fontSize: 14, fontWeight: '800', color: '#FFFFFF' }}>
+                  {paymentMutation.isPending
+                    ? t('Đang gửi yêu cầu...', 'Sending request...')
+                    : t('Yêu cầu thanh toán', 'Request Payment')}
+                </Text>
+              </Pressable>
+            )}
+          </View>
+        )}
+
         <View style={styles.actions}>
           <Pressable
             onPress={handleAddMore}
-            disabled={!tableId}
             style={({ pressed }) => [
               styles.addMoreButton,
-              !tableId && styles.disabledButton,
-              pressed && tableId && styles.pressedButton,
+              pressed && styles.pressedButton,
             ]}
           >
             <Text style={styles.addMoreText}>

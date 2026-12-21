@@ -24,6 +24,7 @@ import { RoleName } from '../../generated/prisma/enums.js';
 import { OperationsService } from './operations.service.js';
 import {
   AssignWaiterDto,
+  CreateCustomerDineInOrderDto,
   CreateCustomerOrderDto,
   CreateDiningSessionDto,
   CreateStaffOrderDto,
@@ -160,6 +161,37 @@ export class AssignmentController {
     return this.operations.listAssignments(user);
   }
 
+  @Get('tables')
+  @RequirePermissions('ORDER_CREATE_CUSTOMER')
+  tables() {
+    return this.operations.listCustomerTables();
+  }
+
+  @Get('active')
+  @RequirePermissions('ORDER_CREATE_CUSTOMER')
+  active(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('tableId', new ParseUUIDPipe({ optional: true })) tableId?: string,
+  ) {
+    return this.operations.listCustomerActiveOrders(user, tableId);
+  }
+
+  @Post('dine-in')
+  @RequirePermissions('ORDER_CREATE_CUSTOMER')
+  createDineIn(@Body() dto: CreateCustomerDineInOrderDto, @CurrentUser() user: AuthenticatedUser) {
+    return this.operations.createCustomerDineInOrder(dto, user);
+  }
+
+  @Post('sessions/:sessionId/payment-call')
+  @HttpCode(200)
+  @RequirePermissions('ORDER_CREATE_CUSTOMER')
+  callPayment(
+    @Param('sessionId', new ParseUUIDPipe()) sessionId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.operations.customerCallForPayment(sessionId, user);
+  }
+
   @Post()
   @RequirePermissions('WAITER_ASSIGNMENT_MANAGE')
   create(@Body() dto: AssignWaiterDto, @CurrentUser() user: AuthenticatedUser) {
@@ -225,6 +257,37 @@ export class OrdersController {
     return this.operations.getOrder(id, user);
   }
 
+  @Get('tables')
+  @RequirePermissions('ORDER_CREATE_CUSTOMER')
+  tables() {
+    return this.operations.listCustomerTables();
+  }
+
+  @Get('active')
+  @RequirePermissions('ORDER_CREATE_CUSTOMER')
+  active(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('tableId', new ParseUUIDPipe({ optional: true })) tableId?: string,
+  ) {
+    return this.operations.listCustomerActiveOrders(user, tableId);
+  }
+
+  @Post('dine-in')
+  @RequirePermissions('ORDER_CREATE_CUSTOMER')
+  createDineIn(@Body() dto: CreateCustomerDineInOrderDto, @CurrentUser() user: AuthenticatedUser) {
+    return this.operations.createCustomerDineInOrder(dto, user);
+  }
+
+  @Post('sessions/:sessionId/payment-call')
+  @HttpCode(200)
+  @RequirePermissions('ORDER_CREATE_CUSTOMER')
+  callPayment(
+    @Param('sessionId', new ParseUUIDPipe()) sessionId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.operations.customerCallForPayment(sessionId, user);
+  }
+
   @Post()
   @RequirePermissions('ORDER_CREATE')
   create(@Body() dto: CreateStaffOrderDto, @CurrentUser() user: AuthenticatedUser) {
@@ -238,6 +301,37 @@ export class OrdersController {
 @Controller('api/v1/customer/orders')
 export class CustomerOrdersController {
   constructor(private readonly operations: OperationsService) {}
+
+  @Get('tables')
+  @RequirePermissions('ORDER_CREATE_CUSTOMER')
+  tables() {
+    return this.operations.listCustomerTables();
+  }
+
+  @Get('active')
+  @RequirePermissions('ORDER_CREATE_CUSTOMER')
+  active(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('tableId', new ParseUUIDPipe({ optional: true })) tableId?: string,
+  ) {
+    return this.operations.listCustomerActiveOrders(user, tableId);
+  }
+
+  @Post('dine-in')
+  @RequirePermissions('ORDER_CREATE_CUSTOMER')
+  createDineIn(@Body() dto: CreateCustomerDineInOrderDto, @CurrentUser() user: AuthenticatedUser) {
+    return this.operations.createCustomerDineInOrder(dto, user);
+  }
+
+  @Post('sessions/:sessionId/payment-call')
+  @HttpCode(200)
+  @RequirePermissions('ORDER_CREATE_CUSTOMER')
+  callPayment(
+    @Param('sessionId', new ParseUUIDPipe()) sessionId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.operations.customerCallForPayment(sessionId, user);
+  }
 
   @Post()
   @RequirePermissions('ORDER_CREATE_CUSTOMER')

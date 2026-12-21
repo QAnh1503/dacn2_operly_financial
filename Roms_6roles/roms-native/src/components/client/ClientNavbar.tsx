@@ -95,6 +95,10 @@ export default function ClientNavbar({
       screen: ROUTES.RESERVATION,
     },
     {
+      label: t('Đơn tại bàn', 'My Order'),
+      screen: ROUTES.CLIENT.ORDER_STATUS,
+    },
+    {
       label: t('Giới thiệu', 'About'),
       screen: 'About',
     },

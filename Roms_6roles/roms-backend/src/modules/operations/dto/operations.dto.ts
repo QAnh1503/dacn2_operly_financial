@@ -150,6 +150,25 @@ export class CreateCustomerOrderDto extends ResolveQrDto {
   items!: OrderItemInputDto[];
 }
 
+export class CreateCustomerDineInOrderDto {
+  @IsUUID()
+  tableId!: string;
+
+  @IsOptional()
+  @Numeric(0)
+  @IsInt()
+  @Min(1)
+  @Max(50)
+  customerCount?: number;
+
+  @IsArray()
+  @ArrayMaxSize(100)
+  @ArrayUnique((item: OrderItemInputDto) => item.menuItemId)
+  @ValidateNested({ each: true })
+  @Type(() => OrderItemInputDto)
+  items!: OrderItemInputDto[];
+}
+
 export class OrderListQueryDto {
   @IsOptional()
   @IsEnum(OrderStatus)
@@ -158,6 +177,11 @@ export class OrderListQueryDto {
   @IsOptional()
   @IsUUID()
   sessionId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  search?: string;
 
   @IsOptional()
   @Numeric(0)
