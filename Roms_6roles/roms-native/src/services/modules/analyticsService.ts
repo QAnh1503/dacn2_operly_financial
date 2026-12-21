@@ -45,6 +45,13 @@ export interface DemandForecastItem {
   history30: number[]
   totalPredictedDemand: number
   expectedRevenue: number
+  ingredients?: Array<{
+    ingredientId: string
+    name: string
+    unit: string
+    qtyPerServing: number
+    totalRequired: number
+  }>
   daily: Array<{
     date: string
     menu_item: string

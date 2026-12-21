@@ -743,7 +743,11 @@ export default function ReservationScreen() {
 
                 <View style={styles.hoursBadge}>
                   <Text style={styles.hoursBadgeText}>
-                    {timeBounds.openTime} – {timeBounds.closeTime}
+                    {(() => {
+                      const d = new Date(viewYear, viewMonth, selectedDate).getDay()
+                      const isWeekend = d === 0 || d === 6
+                      return isWeekend ? t('Giờ cuối tuần', 'Weekend Hours') : t('Giờ ngày thường', 'Weekday Hours')
+                    })()}
                   </Text>
                 </View>
               </View>
@@ -752,9 +756,9 @@ export default function ReservationScreen() {
                 <AlertCircle size={15} color="#F59E0B" />
 
                 <Text style={styles.operatingHoursText}>
-                  {t('Giờ mở cửa:', 'Operating hours:')}{' '}
+                  {t('Giờ mở cửa cho ngày đã chọn:', 'Operating hours for selected date:')}{' '}
                   <Text style={styles.operatingHoursStrong}>
-                    {timeBounds.label}
+                    08:00 AM - 10:00 PM ({new Date(viewYear, viewMonth, selectedDate).getDay() === 0 || new Date(viewYear, viewMonth, selectedDate).getDay() === 6 ? t('Cuối tuần', 'Weekend') : t('Ngày thường', 'Weekday')})
                   </Text>
                 </Text>
               </View>
@@ -780,18 +784,24 @@ export default function ReservationScreen() {
                       {t('NHẬP THỦ CÔNG', 'CUSTOM INPUT')}
                     </Text>
 
-                    <TextInput
-                      value={customTime}
-                      onChangeText={handleCustomTimeChange}
-                      placeholder="12:00"
-                      keyboardType="numbers-and-punctuation"
-                      maxLength={5}
-                      style={[
-                        styles.timeInput,
-                        !timeValidation.isValid && styles.timeInputInvalid,
-                      ]}
-                      placeholderTextColor="#A8A29E"
-                    />
+                    <View style={styles.customInputPill}>
+                      <TextInput
+                        value={customTime}
+                        onChangeText={handleCustomTimeChange}
+                        placeholder="12:00"
+                        keyboardType="numbers-and-punctuation"
+                        maxLength={5}
+                        style={[
+                          styles.timeInputInline,
+                          !timeValidation.isValid && { color: '#B91C1C' },
+                        ]}
+                        placeholderTextColor="#A8A29E"
+                      />
+                      <Text style={styles.ampmText}>
+                        {Number((selectedTime || '12:00').split(':')[0]) >= 12 ? 'PM' : 'AM'}
+                      </Text>
+                      <Clock size={15} color="#44403C" />
+                    </View>
                   </View>
                 </View>
 
@@ -802,44 +812,51 @@ export default function ReservationScreen() {
                   </View>
                 )}
 
-                <View style={styles.timeStepper}>
-                  <Pressable
-                    onPress={() => changeTime(-operatingHours.stepMinutes)}
-                    disabled={!timeBounds.hasSlots || (timeMinutes !== null && timeMinutes <= timeBounds.min)}
-                    style={[
-                      styles.timeStepButton,
-                      (!timeBounds.hasSlots || (timeMinutes !== null && timeMinutes <= timeBounds.min)) &&
-                        styles.timeStepButtonDisabled,
-                    ]}
-                  >
-                    <Minus size={17} color="#57534E" />
-                  </Pressable>
-
-                  <View style={styles.timeStepInfo}>
-                    <Text style={styles.timeStepTitle}>
-                      {t(
-                        `Điều chỉnh mỗi ${operatingHours.stepMinutes} phút`,
-                        `Adjust in ${operatingHours.stepMinutes}-minute steps`,
-                      )}
-                    </Text>
-                    <Text style={styles.timeStepRange}>
-                      {timeBounds.hasSlots
-                        ? `${minutesToTime(timeBounds.min)}  —  ${minutesToTime(timeBounds.max)}`
-                        : `${timeBounds.openTime}  —  ${timeBounds.closeTime}`}
-                    </Text>
+                <View style={styles.sliderWrap}>
+                  {Platform.OS === 'web' ? (
+                    <input
+                      type="range"
+                      min={operatingHours.openMinutes}
+                      max={operatingHours.closeMinutes}
+                      step={operatingHours.stepMinutes}
+                      value={timeMinutes ?? 720}
+                      onChange={(e: any) => {
+                        const mins = Number(e.target.value)
+                        const formatted = minutesToTime(mins)
+                        setCustomTime(formatted)
+                      }}
+                      style={{
+                        width: '100%',
+                        accentColor: '#F97316',
+                        cursor: 'pointer',
+                        height: 6,
+                      }}
+                    />
+                  ) : (
+                    <View style={styles.sliderTrack}>
+                      <View
+                        style={[
+                          styles.sliderThumb,
+                          {
+                            left: `${Math.max(
+                              0,
+                              Math.min(
+                                96,
+                                (((timeMinutes ?? 720) - operatingHours.openMinutes) /
+                                  Math.max(1, operatingHours.closeMinutes - operatingHours.openMinutes)) *
+                                  100,
+                              ),
+                            )}%` as any,
+                          },
+                        ]}
+                      />
+                    </View>
+                  )}
+                  <View style={styles.sliderLabelsRow}>
+                    <Text style={styles.sliderLabel}>08:00</Text>
+                    <Text style={styles.sliderLabel}>15:00</Text>
+                    <Text style={styles.sliderLabel}>22:00</Text>
                   </View>
-
-                  <Pressable
-                    onPress={() => changeTime(operatingHours.stepMinutes)}
-                    disabled={!timeBounds.hasSlots || (timeMinutes !== null && timeMinutes >= timeBounds.max)}
-                    style={[
-                      styles.timeStepButton,
-                      (!timeBounds.hasSlots || (timeMinutes !== null && timeMinutes >= timeBounds.max)) &&
-                        styles.timeStepButtonDisabled,
-                    ]}
-                  >
-                    <Plus size={17} color="#57534E" />
-                  </Pressable>
                 </View>
               </View>
             </View>
@@ -1666,6 +1683,66 @@ const styles = StyleSheet.create({
 
   customTimeContainer: {
     alignItems: 'flex-end',
+  },
+
+  customInputPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 40,
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderColor: '#E7E5E4',
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+  },
+
+  timeInputInline: {
+    width: 48,
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#292524',
+    textAlign: 'center',
+    padding: 0,
+  },
+
+  ampmText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#44403C',
+  },
+
+  sliderWrap: {
+    paddingTop: 4,
+    gap: 8,
+  },
+
+  sliderTrack: {
+    height: 6,
+    borderRadius: 4,
+    backgroundColor: '#E5E7EB',
+    position: 'relative',
+    justifyContent: 'center',
+  },
+
+  sliderThumb: {
+    position: 'absolute',
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: '#F97316',
+    top: -5,
+  },
+
+  sliderLabelsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+
+  sliderLabel: {
+    fontSize: 11,
+    color: '#78716C',
+    fontWeight: '600',
   },
 
   timeInput: {

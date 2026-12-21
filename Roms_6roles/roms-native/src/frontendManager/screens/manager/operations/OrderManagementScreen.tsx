@@ -2,15 +2,16 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native'
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { ChevronRight, X } from 'lucide-react-native'
+import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ViewStyle } from 'react-native'
+import { useQuery } from '@tanstack/react-query'
+import { ChevronLeft, ChevronRight, Search, UserCheck, UserRound, X } from 'lucide-react-native'
 import type { Locale } from '../../../i18n/translations'
 import { orderService } from '@/services/modules/orderService'
 import { copy, Panel, ScreenFrame, Stat, styles, Tag } from '../ai/shared'
 
 type OrderStatus = 'CREATED' | 'CONFIRMED' | 'IN_PROGRESS' | 'SERVED' | 'COMPLETED' | 'CANCELLED'
 
+const PAGE_SIZE = 10
 const statuses: (OrderStatus | 'ALL')[] = ['ALL', 'CREATED', 'CONFIRMED', 'IN_PROGRESS', 'SERVED', 'COMPLETED', 'CANCELLED']
 const viStatus: Record<string, string> = {
   ALL: 'Tất cả',
@@ -49,28 +50,30 @@ const modalShadow: ViewStyle =
     },
   }) ?? {}
 
+const getWaiterName = (order: any): string | null =>
+  order?.waiter?.fullName ??
+  order?.session?.table?.waiterAssignments?.[0]?.waiter?.fullName ??
+  null
+
 export function OrderManagementScreen({ locale }: { locale: Locale }) {
   const [filter, setFilter] = useState<(typeof statuses)[number]>('ALL')
+  const [search, setSearch] = useState('')
+  const [page, setPage] = useState(1)
   const [selectedId, setSelectedId] = useState<string | null>(null)
 
-  const ordersQuery = useInfiniteQuery({
-    queryKey: ['manager', 'orders', filter],
-    queryFn: ({ pageParam }) => orderService.getPage({
-      page: pageParam,
-      pageSize: 30,
-      status: filter === 'ALL' ? undefined : filter,
-    }),
-    initialPageParam: 1,
-    getNextPageParam: (lastPage) => lastPage.pagination.page < lastPage.pagination.pageCount
-      ? lastPage.pagination.page + 1
-      : undefined,
-    retry: false,
-    staleTime: 15_000,
-    refetchOnWindowFocus: false,
+  const ordersQuery = useQuery({
+    queryKey: ['manager', 'orders', filter, search, page],
+    queryFn: () =>
+      orderService.getPage({
+        page,
+        pageSize: PAGE_SIZE,
+        ...(filter !== 'ALL' ? { status: filter } : {}),
+        ...(search.trim() ? { search: search.trim() } : {}),
+      }),
   })
 
-  const orders = useMemo(() => ordersQuery.data?.pages.flatMap(page => page.data) ?? [], [ordersQuery.data])
-  const totalMatchingOrders = ordersQuery.data?.pages[0]?.pagination.total ?? 0
+  const orders = useMemo(() => ordersQuery.data?.data ?? [], [ordersQuery.data])
+  const pagination = ordersQuery.data?.pagination ?? { page: 1, pageSize: PAGE_SIZE, total: 0, pageCount: 1 }
 
   const detailQuery = useQuery({
     queryKey: ['manager', 'order-detail', selectedId],
@@ -81,11 +84,6 @@ export function OrderManagementScreen({ locale }: { locale: Locale }) {
   const selectedSummary = orders.find((order: any) => order.id === selectedId)
   const selected = detailQuery.data ?? selectedSummary
 
-  const shown = useMemo(
-      () => orders,
-    [orders],
-  )
-
   const label = (value: string) => (locale === 'VI' ? (viStatus[value] ?? value) : value.replaceAll('_', ' '))
 
   return (
@@ -94,43 +92,65 @@ export function OrderManagementScreen({ locale }: { locale: Locale }) {
       title={copy(locale, 'Order Management', 'Quản lý đơn hàng')}
       subtitle={copy(
         locale,
-        'Dining sessions, kitchen tickets, and order status transitions.',
-        'Phiên ăn, phiếu bếp và chuyển trạng thái đơn hàng.',
+        'Dining sessions, customer & waiter info, search and pagination.',
+        'Phiên ăn, thông tin khách hàng & phục vụ, tìm kiếm và phân trang.',
       )}
     >
       <View style={styles.statGrid}>
         <Stat
-          label={copy(locale, 'Matching orders', 'Đơn phù hợp')}
-          value={`${totalMatchingOrders}`}
-          detail={copy(locale, 'Count returned by the database', 'Tổng số từ database')}
+          label={copy(locale, 'Total matching orders', 'Tổng đơn phù hợp')}
+          value={`${pagination.total}`}
+          detail={copy(locale, `Page ${pagination.page} of ${Math.max(1, pagination.pageCount)}`, `Trang ${pagination.page} / ${Math.max(1, pagination.pageCount)}`)}
         />
         <Stat
-          label={copy(locale, 'In progress', 'Đang thực hiện')}
-          value={`${orders.length}`}
-          detail={copy(locale, 'Rows loaded so far', 'Số dòng đã tải')}
+          label={copy(locale, 'In progress (page)', 'Đang thực hiện (trang)')}
+          value={`${orders.filter((order: any) => order.status === 'IN_PROGRESS').length}`}
+          detail={copy(locale, 'Kitchen and service', 'Bếp và phục vụ')}
         />
         <Stat
-          label={copy(locale, 'Recent sales', 'Doanh thu gần đây')}
+          label={copy(locale, 'Page sales', 'Doanh thu trang này')}
           value={currency(orders.reduce((sum: number, order: any) => sum + Number(order.totalAmount || 0), 0))}
-          detail={copy(locale, 'Value on loaded rows', 'Giá trị các dòng đã tải')}
+          detail={copy(locale, `${orders.length} orders on page`, `${orders.length} đơn trên trang`)}
         />
       </View>
 
       <Panel
-        title={copy(locale, 'Live orders', 'Đơn hàng trực tiếp')}
+        title={copy(locale, 'Live orders', 'Danh sách đơn hàng')}
         description={copy(
           locale,
-          'Loaded from PostgreSQL via GET /api/v1/orders.',
-          'Tải trực tiếp từ PostgreSQL qua GET /api/v1/orders.',
+          'Filter by status, search by order code, table, customer or waiter.',
+          'Lọc theo trạng thái, tìm theo mã đơn, bàn, khách hàng hoặc nhân viên phục vụ.',
         )}
       >
+        <View style={orderStyles.searchWrap}>
+          <Search size={14} color="#9298A3" />
+          <TextInput
+            value={search}
+            onChangeText={(txt) => {
+              setSearch(txt)
+              setPage(1)
+            }}
+            placeholder={copy(locale, 'Search order code, table, customer, waiter...', 'Tìm mã đơn, bàn, khách hàng, phục vụ...')}
+            placeholderTextColor="#9298A3"
+            style={orderStyles.searchInput}
+          />
+          {search ? (
+            <Pressable onPress={() => { setSearch(''); setPage(1) }}>
+              <X size={14} color="#9298A3" />
+            </Pressable>
+          ) : null}
+        </View>
+
         <View style={[styles.row, { flexWrap: 'wrap', gap: 6, marginBottom: 13 }]}>
           {statuses.map((status) => (
             <Pressable
               key={status}
               accessibilityRole="button"
               accessibilityState={{ selected: filter === status }}
-              onPress={() => { setSelectedId(null); setFilter(status) }}
+              onPress={() => {
+                setFilter(status)
+                setPage(1)
+              }}
               style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
                 orderStyles.filter,
                 {
@@ -150,22 +170,15 @@ export function OrderManagementScreen({ locale }: { locale: Locale }) {
         {ordersQuery.isLoading ? (
           <View style={{ padding: 24, alignItems: 'center' }}>
             <ActivityIndicator color="#FF6B00" />
-            <Text style={orderStyles.meta}>{copy(locale, 'Loading orders…', 'Đang tải đơn hàng…')}</Text>
           </View>
         ) : null}
 
-        {ordersQuery.isError ? (
-          <View style={orderStyles.errorBox}>
-            <Text style={orderStyles.error}>{copy(locale, 'Orders could not be loaded. Check the API connection.', 'Không tải được đơn hàng. Hãy kiểm tra kết nối API.')}</Text>
-            <Pressable accessibilityRole="button" onPress={() => void ordersQuery.refetch()} style={orderStyles.retry}>
-              <Text style={orderStyles.retryText}>{copy(locale, 'Retry', 'Thử lại')}</Text>
-            </Pressable>
-          </View>
-        ) : null}
-
-        {shown.map((order: any) => {
+        {orders.map((order: any) => {
           const tableLabel = order.session?.table?.tableNumber ? `Table ${order.session.table.tableNumber}` : 'Table --'
           const sessionCode = order.session?.sessionCode ?? '--'
+          const customerName = order.customer?.fullName
+          const waiterName = getWaiterName(order)
+
           return (
             <Pressable
               key={order.id}
@@ -188,6 +201,24 @@ export function OrderManagementScreen({ locale }: { locale: Locale }) {
                 <Text style={orderStyles.description}>
                   {tableLabel} · {sessionCode}
                 </Text>
+                <View style={orderStyles.peopleRow}>
+                  {customerName ? (
+                    <View style={orderStyles.personPill}>
+                      <UserRound size={11} color="#EA580C" />
+                      <Text style={orderStyles.personText}>
+                        {copy(locale, 'Customer', 'Khách')}: {customerName}
+                      </Text>
+                    </View>
+                  ) : null}
+                  {waiterName ? (
+                    <View style={orderStyles.personPill}>
+                      <UserCheck size={11} color="#15803D" />
+                      <Text style={orderStyles.personText}>
+                        {copy(locale, 'Waiter', 'Phục vụ')}: {waiterName}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
                 <Text style={orderStyles.meta}>
                   {order.createdAt ? new Date(order.createdAt).toLocaleString() : '--'}
                 </Text>
@@ -198,26 +229,38 @@ export function OrderManagementScreen({ locale }: { locale: Locale }) {
           )
         })}
 
-        {!ordersQuery.isLoading && !ordersQuery.isError && !shown.length ? (
+        {!ordersQuery.isLoading && !orders.length ? (
           <Text style={orderStyles.empty}>
-            {copy(locale, 'No orders match this status.', 'Không có đơn hàng phù hợp trạng thái này.')}
+            {copy(locale, 'No orders match this filter.', 'Không có đơn hàng phù hợp.')}
           </Text>
         ) : null}
 
-        {ordersQuery.hasNextPage ? (
-          <Pressable
-            accessibilityRole="button"
-            disabled={ordersQuery.isFetchingNextPage}
-            onPress={() => void ordersQuery.fetchNextPage()}
-            style={orderStyles.loadMore}
-          >
-            {ordersQuery.isFetchingNextPage ? <ActivityIndicator color="#E96500" /> : null}
-            <Text style={orderStyles.retryText}>
-              {ordersQuery.isFetchingNextPage
-                ? copy(locale, 'Loading…', 'Đang tải…')
-                : copy(locale, `Load more (${orders.length} of ${totalMatchingOrders})`, `Tải thêm (${orders.length}/${totalMatchingOrders})`)}
+        {pagination.pageCount > 1 ? (
+          <View style={orderStyles.paginationRow}>
+            <Pressable
+              disabled={page <= 1}
+              onPress={() => setPage((p) => Math.max(1, p - 1))}
+              style={[orderStyles.pageBtn, page <= 1 && orderStyles.pageBtnDisabled]}
+            >
+              <ChevronLeft size={14} color={page <= 1 ? '#CBD5E1' : '#374151'} />
+              <Text style={[orderStyles.pageBtnText, page <= 1 && { color: '#CBD5E1' }]}>
+                {copy(locale, 'Prev', 'Trước')}
+              </Text>
+            </Pressable>
+            <Text style={orderStyles.pageInfo}>
+              {copy(locale, `Page ${page} / ${pagination.pageCount}`, `Trang ${page} / ${pagination.pageCount}`)} ({pagination.total})
             </Text>
-          </Pressable>
+            <Pressable
+              disabled={page >= pagination.pageCount}
+              onPress={() => setPage((p) => Math.min(pagination.pageCount, p + 1))}
+              style={[orderStyles.pageBtn, page >= pagination.pageCount && orderStyles.pageBtnDisabled]}
+            >
+              <Text style={[orderStyles.pageBtnText, page >= pagination.pageCount && { color: '#CBD5E1' }]}>
+                {copy(locale, 'Next', 'Sau')}
+              </Text>
+              <ChevronRight size={14} color={page >= pagination.pageCount ? '#CBD5E1' : '#374151'} />
+            </Pressable>
+          </View>
         ) : null}
       </Panel>
 
@@ -247,6 +290,16 @@ export function OrderManagementScreen({ locale }: { locale: Locale }) {
                 <Text style={orderStyles.description}>
                   {selected.session?.sessionCode ?? '--'} · {selected.session?.customerCount ?? 2} {copy(locale, 'guests', 'khách')}
                 </Text>
+                {selected.customer?.fullName ? (
+                  <Text style={orderStyles.meta}>
+                    {copy(locale, 'Customer', 'Khách hàng')}: {selected.customer.fullName} {selected.customer.phone ? `(${selected.customer.phone})` : ''}
+                  </Text>
+                ) : null}
+                {getWaiterName(selected) ? (
+                  <Text style={orderStyles.meta}>
+                    {copy(locale, 'Waiter', 'Nhân viên phục vụ')}: {getWaiterName(selected)}
+                  </Text>
+                ) : null}
                 <Text style={orderStyles.meta}>
                   {copy(locale, 'Status', 'Trạng thái')}: {label(selected.status)}
                 </Text>
@@ -255,13 +308,6 @@ export function OrderManagementScreen({ locale }: { locale: Locale }) {
               <Text style={orderStyles.sectionTitle}>{copy(locale, 'Order items', 'Món đã gọi')}</Text>
               {detailQuery.isLoading ? (
                 <ActivityIndicator color="#FF6B00" style={{ marginVertical: 12 }} />
-              ) : detailQuery.isError ? (
-                <View style={orderStyles.errorBox}>
-                  <Text style={orderStyles.error}>{copy(locale, 'Order details could not be loaded.', 'Không tải được chi tiết đơn hàng.')}</Text>
-                  <Pressable onPress={() => void detailQuery.refetch()} style={orderStyles.retry}>
-                    <Text style={orderStyles.retryText}>{copy(locale, 'Retry', 'Thử lại')}</Text>
-                  </Pressable>
-                </View>
               ) : (
                 (selected.orderItems ?? selected.items ?? []).map((item: any, index: number) => (
                   <View key={item.id ?? `${selected.id}-${index}`} style={orderStyles.item}>
@@ -299,18 +345,24 @@ export function OrderManagementScreen({ locale }: { locale: Locale }) {
 }
 
 const orderStyles = StyleSheet.create({
+  searchWrap: { flexDirection: 'row', alignItems: 'center', gap: 8, height: 38, paddingHorizontal: 10, borderWidth: 1, borderColor: '#ECEEF1', borderRadius: 9, marginBottom: 10, backgroundColor: '#FFFFFF' },
+  searchInput: { flex: 1, fontSize: 11, color: '#111827', borderWidth: 0, backgroundColor: 'transparent' },
   filter: { paddingHorizontal: 9, paddingVertical: 7, borderRadius: 8, borderWidth: 1 },
   order: { minHeight: 72, flexDirection: 'row', alignItems: 'center', gap: 9, padding: 11, marginTop: 8, borderWidth: 1, borderRadius: 11 },
   rowHead: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   code: { fontSize: 11, fontWeight: '800', color: '#0F0F12' },
   description: { fontSize: 10, color: '#555D69', marginTop: 5 },
+  peopleRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 5 },
+  personPill: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 7, paddingVertical: 3, borderRadius: 6, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#E2E8F0' },
+  personText: { fontSize: 9, fontWeight: '600', color: '#334155' },
   meta: { fontSize: 9, color: '#9298A3', marginTop: 4 },
   amount: { fontSize: 11, fontWeight: '800', color: '#0F0F12' },
   empty: { padding: 20, textAlign: 'center', color: '#858B96', fontSize: 11 },
-  errorBox: { padding: 14, borderRadius: 10, backgroundColor: '#FFF7ED', borderWidth: 1, borderColor: '#FDBA74', gap: 9 },
-  retry: { alignSelf: 'flex-start', paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, backgroundColor: '#FFF0E8' },
-  retryText: { color: '#E96500', fontSize: 11, fontWeight: '800' },
-  loadMore: { minHeight: 40, marginTop: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 9, backgroundColor: '#FFF0E8' },
+  paginationRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderColor: '#F0F1F3' },
+  pageBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 8, borderWidth: 1, borderColor: '#E5E7EB', backgroundColor: '#FFFFFF' },
+  pageBtnDisabled: { opacity: 0.5 },
+  pageBtnText: { fontSize: 10, fontWeight: '700', color: '#374151' },
+  pageInfo: { fontSize: 10, fontWeight: '700', color: '#6B7280' },
   overlay: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 14, backgroundColor: 'rgba(15,15,18,.4)' },
   backdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
   modal: { width: '100%', maxWidth: 590, maxHeight: '92%', padding: 19, borderRadius: 16, backgroundColor: '#FFFFFF' },

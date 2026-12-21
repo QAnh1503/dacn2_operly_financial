@@ -16,6 +16,7 @@ import { PrismaService } from '../../prisma/prisma.service.js';
 import { lifecycleTransaction, lockSession, lockTable } from './lifecycle-locks.js';
 import type {
   AssignWaiterDto,
+  CreateCustomerDineInOrderDto,
   CreateCustomerOrderDto,
   CreateDiningSessionDto,
   CreateStaffOrderDto,
@@ -58,11 +59,32 @@ const orderSelect = {
   orderCode: true,
   sessionId: true,
   waiterId: true,
+  customerId: true,
   status: true,
   totalAmount: true,
   createdAt: true,
   updatedAt: true,
-  session: { select: { id: true, sessionCode: true, table: { select: { id: true, tableNumber: true, floor: true } } } },
+  customer: { select: { id: true, fullName: true, phone: true } },
+  waiter: { select: { id: true, fullName: true } },
+  session: {
+    select: {
+      id: true,
+      sessionCode: true,
+      customerCount: true,
+      table: {
+        select: {
+          id: true,
+          tableNumber: true,
+          floor: true,
+          waiterAssignments: {
+            where: { endedAt: null },
+            take: 1,
+            select: { waiter: { select: { id: true, fullName: true } } },
+          },
+        },
+      },
+    },
+  },
   orderItems: {
     select: {
       id: true,
@@ -71,6 +93,7 @@ const orderSelect = {
       unitPrice: true,
       notes: true,
       itemStatus: true,
+      rejectionReason: true,
       menuItem: { select: { name: true } },
     },
     orderBy: { createdAt: 'asc' },
@@ -82,16 +105,30 @@ const orderListSelect = {
   orderCode: true,
   sessionId: true,
   waiterId: true,
+  customerId: true,
   status: true,
   totalAmount: true,
   createdAt: true,
   updatedAt: true,
+  customer: { select: { id: true, fullName: true, phone: true } },
+  waiter: { select: { id: true, fullName: true } },
   session: {
     select: {
       id: true,
       sessionCode: true,
       customerCount: true,
-      table: { select: { id: true, tableNumber: true, floor: true } },
+      table: {
+        select: {
+          id: true,
+          tableNumber: true,
+          floor: true,
+          waiterAssignments: {
+            where: { endedAt: null },
+            take: 1,
+            select: { waiter: { select: { id: true, fullName: true } } },
+          },
+        },
+      },
     },
   },
 } satisfies Prisma.OrderSelect;
@@ -505,10 +542,22 @@ export class OperationsService {
   }
 
   async listOrders(user: AuthenticatedUser, query: OrderListQueryDto) {
+    const q = query.search?.trim();
     const where: Prisma.OrderWhereInput = {
       ...(query.status ? { status: query.status } : {}),
       ...(query.sessionId ? { sessionId: query.sessionId } : {}),
       ...(user.role === RoleName.CUSTOMER ? { customerId: user.userId } : {}),
+      ...(q
+        ? {
+            OR: [
+              { orderCode: { contains: q, mode: 'insensitive' } },
+              { session: { sessionCode: { contains: q, mode: 'insensitive' } } },
+              { session: { table: { tableNumber: { contains: q, mode: 'insensitive' } } } },
+              { customer: { fullName: { contains: q, mode: 'insensitive' } } },
+              { waiter: { fullName: { contains: q, mode: 'insensitive' } } },
+            ],
+          }
+        : {}),
     };
     const page = query.page || 1;
     const pageSize = query.pageSize || 50;
@@ -677,6 +726,109 @@ export class OperationsService {
       if (error instanceof HttpException) throw error;
       throw new InternalServerErrorException('Customer order could not be completed');
     }
+  }
+
+  async listCustomerTables() {
+    return this.prisma.table.findMany({
+      orderBy: [{ floor: 'asc' }, { tableNumber: 'asc' }],
+      select: {
+        id: true,
+        tableNumber: true,
+        floor: true,
+        capacity: true,
+        status: true,
+        diningSessions: {
+          where: { status: SessionStatus.OPEN },
+          select: { id: true, sessionCode: true, status: true },
+          take: 1,
+        },
+      },
+    });
+  }
+
+  async createCustomerDineInOrder(dto: CreateCustomerDineInOrderDto, user: AuthenticatedUser) {
+    if (user.role !== RoleName.CUSTOMER) throw new ForbiddenException('Customer access is required');
+    return lifecycleTransaction(this.prisma, async (tx) => {
+      await lockTable(tx, dto.tableId);
+      const table = await tx.table.findUnique({
+        where: { id: dto.tableId },
+        select: { id: true, status: true, capacity: true },
+      });
+      if (!table) throw new NotFoundException('Table not found');
+      let session = await tx.diningSession.findFirst({
+        where: { tableId: table.id, status: SessionStatus.OPEN },
+        select: { id: true, status: true },
+        orderBy: { startTime: 'desc' },
+      });
+      if (!session) {
+        if (table.status !== TableStatus.AVAILABLE && table.status !== TableStatus.OCCUPIED) {
+          throw new ConflictException('Selected table is currently unavailable');
+        }
+        await tx.table.update({
+          where: { id: table.id },
+          data: { status: TableStatus.OCCUPIED },
+        });
+        session = await tx.diningSession.create({
+          data: {
+            sessionCode: `SES-${randomUUID().replaceAll('-', '').slice(0, 10).toUpperCase()}`,
+            tableId: table.id,
+            customerCount: dto.customerCount ?? Math.min(2, table.capacity),
+            status: SessionStatus.OPEN,
+          },
+          select: { id: true, status: true },
+        });
+      }
+      return this.createOrderInTransaction(tx, session.id, dto.items, user, 'CUSTOMER');
+    });
+  }
+
+  async listCustomerActiveOrders(user: AuthenticatedUser, tableId?: string) {
+    if (user.role !== RoleName.CUSTOMER) throw new ForbiddenException('Customer access is required');
+    return this.prisma.order.findMany({
+      where: {
+        customerId: user.userId,
+        status: { not: OrderStatus.CANCELLED },
+        session: {
+          status: { in: [SessionStatus.OPEN, SessionStatus.PAYING] },
+          ...(tableId ? { tableId } : {}),
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 10,
+      select: orderSelect,
+    });
+  }
+
+  async customerCallForPayment(sessionId: string, actor: AuthenticatedUser) {
+    if (actor.role !== RoleName.CUSTOMER) throw new ForbiddenException('Customer access is required');
+    return this.prisma.$transaction(async (tx) => {
+      const located = await tx.diningSession.findFirst({ where: { id: sessionId }, select: { tableId: true } });
+      if (!located) throw new NotFoundException('Session not found');
+      await lockTable(tx, located.tableId);
+      await lockSession(tx, sessionId);
+      const session = await tx.diningSession.findFirst({
+        where: { id: sessionId, tableId: located.tableId, status: SessionStatus.OPEN },
+        select: {
+          orders: {
+            where: { customerId: actor.userId, status: { not: OrderStatus.CANCELLED } },
+            select: { id: true },
+          },
+        },
+      });
+      if (!session?.orders.length) throw new ConflictException('No active customer orders found in this session');
+      const where = { entityName: 'dining_sessions', entityId: sessionId, action: 'PAYMENT_CALLED' };
+      const select = { id: true, entityId: true, createdAt: true };
+      const existing = await tx.auditLog.findFirst({ where, select });
+      if (existing) return existing;
+      return tx.auditLog.create({
+        data: {
+          ...where,
+          userId: actor.userId,
+          newValues: { tableId: located.tableId, orderIds: session.orders.map((o) => o.id), requestedBy: 'CUSTOMER' },
+        },
+        select,
+      });
+    });
   }
 
   async cancelOwnOrder(id: string, user: AuthenticatedUser) {

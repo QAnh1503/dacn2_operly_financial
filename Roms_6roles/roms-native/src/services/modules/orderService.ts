@@ -55,7 +55,7 @@ type CashPaymentResult = {
   payment: { id: string; billId: string; status: string }
 }
 
-async function getOrderPage(params?: { status?: string; sessionId?: string; page?: number; pageSize?: number }): Promise<OrderPage> {
+async function getOrderPage(params?: { status?: string; sessionId?: string; search?: string; page?: number; pageSize?: number }): Promise<OrderPage> {
   const response = await apiClient.get<unknown>('/orders', { params })
   const payload = response.data as any
   const data = toOrderList(payload)
@@ -100,6 +100,22 @@ export const orderService = {
 
   createCustomerOrder: (payload: Pick<CreateOrderPayload, 'items'> & { qrToken: string; sessionId: string }) =>
     apiClient.post<OrderDetail>('/customer/orders', payload).then((r) => r.data),
+
+  getCustomerTables: () =>
+    apiClient.get<any[]>('/customer/orders/tables').then((r) => (Array.isArray(r.data) ? r.data : [])),
+
+  createCustomerDineInOrder: (payload: {
+    tableId: string
+    customerCount?: number
+    items: { menuItemId: string; quantity: number; notes?: string }[]
+  }) =>
+    apiClient.post<any>('/customer/orders/dine-in', payload).then((r) => r.data),
+
+  getCustomerActiveOrders: (tableId?: string) =>
+    apiClient.get<any[]>('/customer/orders/active', { params: tableId ? { tableId } : undefined }).then((r) => (Array.isArray(r.data) ? r.data : [])),
+
+  customerCallForPayment: (sessionId: string) =>
+    apiClient.post<{ id: string; entityId: string; createdAt: string }>(`/customer/orders/sessions/${sessionId}/payment-call`, {}).then((r) => r.data),
 
   getByTable: (tableId: string): Promise<OrderDetail | null> =>
     orderService.getAll().then((data) => {
