@@ -1,7 +1,19 @@
 import apiClient from '@/services/api.client'
 import type { Reservation, CreateReservationPayload, CheckInPayload } from '@/types/reservation.types'
 
+export interface OperatingHoursConfig {
+  openTime: string
+  closeTime: string
+  openMinutes: number
+  closeMinutes: number
+  stepMinutes: number
+  timezone: string
+}
+
 export const reservationService = {
+  getOperatingHours: () =>
+    apiClient.get<OperatingHoursConfig>('/reservations/operating-hours').then((r) => r.data),
+
   create: (payload: CreateReservationPayload) =>
     apiClient.post<Reservation>('/reservations', payload).then((r) => r.data),
 

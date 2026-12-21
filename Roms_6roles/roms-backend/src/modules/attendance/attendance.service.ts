@@ -9,7 +9,7 @@ import { AttendanceStatus, Prisma, RoleName } from '../../generated/prisma/clien
 import type { AuthenticatedUser } from '../../auth/decorators/current-user.decorator.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import type { CorrectAttendanceDto, CreateShiftAssignmentDto } from './dto/attendance.dto.js';
-import { allowsOutOfShiftCheckIn, shiftWindow } from './attendance-policy.js';
+import { shiftWindow } from './attendance-policy.js';
 import { attendanceRecords } from './attendance-records.js';
 
 const assignmentSelect = {
@@ -92,7 +92,6 @@ export class AttendanceService {
       const now = new Date();
       const window = shiftWindow(assignment.assignedDate, assignment.shift.startTime, assignment.shift.endTime);
       const outOfSchedule = now < window.earliestCheckIn || now > window.end;
-      if (outOfSchedule && !allowsOutOfShiftCheckIn()) throw new ConflictException('Check-in is allowed from 30 minutes before shift start through shift end');
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "attendances" WHERE "shift_assignment_id" = ${assignmentId}::uuid FOR UPDATE`);
       const existing = await attendanceRecords.byAssignment(tx, assignmentId);
       if (existing && existing.userId !== actor.userId) throw new ForbiddenException('Attendance ownership does not match the assignment');
@@ -103,20 +102,19 @@ export class AttendanceService {
       const attendance = existing
         ? await attendanceRecords.checkIn(tx, existing.id, now, outOfSchedule)
         : await attendanceRecords.create(tx, actor.userId, assignmentId, now, outOfSchedule);
-      await tx.auditLog.create({ data: { userId: actor.userId, action: 'ATTENDANCE_CHECK_IN', entityName: 'attendances', entityId: attendance.id, newValues: { shiftAssignmentId: assignmentId, checkInTime: now.toISOString(), outOfSchedule, exception: outOfSchedule ? 'DEVELOPMENT_OUT_OF_SHIFT' : null, scheduledStart: window.start.toISOString(), scheduledEnd: window.end.toISOString() } } });
+      await tx.auditLog.create({ data: { userId: actor.userId, action: 'ATTENDANCE_CHECK_IN', entityName: 'attendances', entityId: attendance.id, newValues: { shiftAssignmentId: assignmentId, checkInTime: now.toISOString(), outOfSchedule, exception: outOfSchedule ? 'OUT_OF_SHIFT' : null, scheduledStart: window.start.toISOString(), scheduledEnd: window.end.toISOString() } } });
       return { ...attendance, outOfSchedule };
     });
   }
 
   async checkInWithoutAssignment(actor: AuthenticatedUser) {
     this.assertStaff(actor);
-    if (!allowsOutOfShiftCheckIn()) throw new ForbiddenException('Unassigned check-in requires explicit development/test configuration');
     return this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "users" WHERE "id" = ${actor.userId}::uuid FOR UPDATE`);
       if (await attendanceRecords.active(tx, actor.userId)) throw new ConflictException('Complete your active attendance before checking in again');
       const now = new Date();
       const attendance = await attendanceRecords.create(tx, actor.userId, null, now, true);
-      await tx.auditLog.create({ data: { userId: actor.userId, action: 'ATTENDANCE_CHECK_IN', entityName: 'attendances', entityId: attendance.id, newValues: { shiftAssignmentId: null, checkInTime: now.toISOString(), outOfSchedule: true, exception: 'DEVELOPMENT_NO_ASSIGNMENT' } } });
+      await tx.auditLog.create({ data: { userId: actor.userId, action: 'ATTENDANCE_CHECK_IN', entityName: 'attendances', entityId: attendance.id, newValues: { shiftAssignmentId: null, checkInTime: now.toISOString(), outOfSchedule: true, exception: 'FLEXIBLE_UNASSIGNED_CHECKIN' } } });
       return attendance;
     });
   }
@@ -156,6 +154,11 @@ export class AttendanceService {
     const privileged = actor.role === RoleName.MANAGER;
     if (!privileged && userId && userId !== actor.userId) throw new ForbiddenException('Staff may only view their own attendance');
     return attendanceRecords.list(this.prisma, privileged ? userId : actor.userId, from ? this.dateTime(from) : undefined, to ? this.dateTime(to) : undefined);
+  }
+
+  listMyAttendance(actor: AuthenticatedUser) {
+    this.assertStaff(actor);
+    return attendanceRecords.list(this.prisma, actor.userId);
   }
 
   async correctAttendance(id: string, dto: CorrectAttendanceDto, actor: AuthenticatedUser) {

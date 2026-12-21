@@ -102,6 +102,7 @@ export function Sidebar({ active, onSelect, locale, open, isMobile, onClose }: P
     <>
       {isMobile && open ? (
         <Pressable
+          accessibilityRole="button"
           accessibilityLabel="Close navigation"
           onPress={onClose}
           style={sidebarStyles.backdrop as ViewStyle}
@@ -116,8 +117,10 @@ export function Sidebar({ active, onSelect, locale, open, isMobile, onClose }: P
           <Text style={sidebarStyles.brand}>operly</Text>
           {isMobile ? (
             <Pressable
+              accessibilityRole="button"
               onPress={onClose}
               accessibilityLabel="Close navigation"
+              hitSlop={8}
               style={sidebarStyles.mobileClose}
             >
               <X size={19} color="#fff" />
@@ -223,7 +226,7 @@ const sidebarStyles = StyleSheet.create({
     justifyContent: 'center',
   },
   brand: { color: '#fff', fontSize: 20, fontWeight: '800', letterSpacing: -0.8 },
-  mobileClose: { marginLeft: 'auto' },
+  mobileClose: { width: 44, height: 44, marginLeft: 'auto', alignItems: 'center', justifyContent: 'center' },
   restaurant: {
     height: 61,
     borderWidth: 1,
@@ -275,7 +278,8 @@ const sidebarStyles = StyleSheet.create({
     marginBottom: 9,
   },
   navItem: {
-    height: 36,
+    minHeight: 44,
+    paddingVertical: 7,
     borderRadius: 8,
     flexDirection: 'row',
     alignItems: 'center',

@@ -1,16 +1,16 @@
 // @ts-nocheck
 'use client'
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { ActivityIndicator, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View, type ViewStyle } from 'react-native'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, Trash2, X } from 'lucide-react-native'
 import type { Locale } from '../../../i18n/translations'
 import { tableService } from '@/services/modules/tableService'
+import { extractBackendErrorMessage } from '@/utils/waiterAssignment'
 import type { TableStatus } from '@/types/table.types'
 import { copy, Panel, ScreenFrame, styles, Tag } from '../ai/shared'
 
-const floorOptions = ['All Floors', 'Floor 1', 'Floor 2', 'Floor 3']
 const STATUS_LIST: TableStatus[] = ['AVAILABLE', 'OCCUPIED', 'RESERVED', 'CLEANING']
 const viStatus: Record<string, string> = {
   AVAILABLE: 'Còn trống',
@@ -35,7 +35,7 @@ const modalShadow: ViewStyle =
 
 export function TableManagementScreen({ locale }: { locale: Locale }) {
   const queryClient = useQueryClient()
-  const [floor, setFloor] = useState('All Floors')
+  const [floor, setFloor] = useState<string>('ALL')
   const [selectedTable, setSelectedTable] = useState<any | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
   const [formNumber, setFormNumber] = useState('')
@@ -49,45 +49,76 @@ export function TableManagementScreen({ locale }: { locale: Locale }) {
     queryFn: () => tableService.getAll(),
   })
 
+  const invalidateAll = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['manager', 'tables'] }),
+      queryClient.invalidateQueries({ queryKey: ['waiter', 'tables'] }),
+    ])
+  }
+
   const createMutation = useMutation({
     mutationFn: (payload: { tableNumber: string; floor: number; capacity: number }) =>
       tableService.create(payload),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['manager', 'tables'] })
+      void invalidateAll()
       setCreateOpen(false)
       setErrorText('')
     },
     onError: (err: any) => {
-      setErrorText(err?.response?.data?.message || err?.message || 'Failed to create table')
+      setErrorText(extractBackendErrorMessage(err, 'Failed to create table'))
     },
   })
 
   const updateMutation = useMutation({
     mutationFn: ({ id, payload }: { id: string; payload: any }) => tableService.update(id, payload),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['manager', 'tables'] })
+      void invalidateAll()
       setSelectedTable(null)
       setErrorText('')
     },
     onError: (err: any) => {
-      setErrorText(err?.response?.data?.message || err?.message || 'Failed to update table')
+      setErrorText(extractBackendErrorMessage(err, 'Failed to update table'))
     },
   })
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => tableService.delete(id),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['manager', 'tables'] })
+      void invalidateAll()
       setSelectedTable(null)
       setErrorText('')
     },
     onError: (err: any) => {
-      setErrorText(err?.response?.data?.message || err?.message || 'Cannot delete table')
+      setErrorText(extractBackendErrorMessage(err, 'Cannot delete table'))
     },
   })
 
-  const diningTables = Array.isArray(tablesQuery.data) ? tablesQuery.data : []
-  const shown = diningTables.filter((table: any) => floor === 'All Floors' || `Floor ${table.floor}` === floor)
+  const diningTables = useMemo(
+    () => (Array.isArray(tablesQuery.data) ? tablesQuery.data : []),
+    [tablesQuery.data],
+  )
+
+  const floorNumbers = useMemo(
+    () =>
+      [...new Set(diningTables.map((t: any) => Number(t.floor)).filter((f) => Number.isFinite(f)))].sort(
+        (a, b) => a - b,
+      ),
+    [diningTables],
+  )
+
+  const shown = useMemo(
+    () =>
+      diningTables
+        .filter((table: any) => floor === 'ALL' || String(table.floor) === floor)
+        .slice()
+        .sort((a: any, b: any) =>
+          String(a.tableNumber ?? '').localeCompare(String(b.tableNumber ?? ''), undefined, {
+            numeric: true,
+            sensitivity: 'base',
+          }),
+        ),
+    [diningTables, floor],
+  )
 
   const count = (status: TableStatus) => diningTables.filter((item: any) => item.status === status).length
   const label = (status: string) => (locale === 'VI' ? (viStatus[status] ?? status) : status.replaceAll('_', ' '))
@@ -95,7 +126,7 @@ export function TableManagementScreen({ locale }: { locale: Locale }) {
 
   const openCreate = () => {
     setFormNumber('')
-    setFormFloor('1')
+    setFormFloor(floor !== 'ALL' ? floor : '1')
     setFormCapacity('4')
     setErrorText('')
     setCreateOpen(true)
@@ -141,8 +172,8 @@ export function TableManagementScreen({ locale }: { locale: Locale }) {
       title={copy(locale, 'Table Management', 'Quản lý bàn')}
       subtitle={copy(
         locale,
-        'Create, edit, delete tables and monitor live status.',
-        'Thêm, sửa, xóa bàn và theo dõi trạng thái trực tiếp.',
+        'Manage floors, tables, capacity, and table statuses.',
+        'Quản lý tầng, danh sách bàn, sức chứa và trạng thái bàn.',
       )}
     >
       <View style={styles.statGrid}>
@@ -154,39 +185,70 @@ export function TableManagementScreen({ locale }: { locale: Locale }) {
         ))}
       </View>
 
+      {tablesQuery.isError ? (
+        <View style={[tableStyles.feedbackBanner, tableStyles.feedbackError]}>
+          <Text style={[tableStyles.feedbackText, tableStyles.feedbackErrorText]}>
+            {copy(
+              locale,
+              'Could not load restaurant tables from backend.',
+              'Không tải được danh sách bàn từ backend.',
+            )}
+          </Text>
+          <Pressable onPress={() => void tablesQuery.refetch()} style={tableStyles.retrySmallBtn}>
+            <Text style={tableStyles.retrySmallText}>{copy(locale, 'Retry', 'Thử lại')}</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
       <Panel
         title={copy(locale, 'Dining room tables', 'Bàn trong nhà hàng')}
         description={copy(
           locale,
-          'Click any table to view details, edit, or delete.',
-          'Nhấn vào bàn bất kỳ để xem thông tin, chỉnh sửa hoặc xóa.',
+          'Click any table to view details, update status, edit properties, or remove it.',
+          'Nhấn vào bàn bất kỳ để xem thông tin, cập nhật trạng thái hoặc chỉnh sửa.',
         )}
       >
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 14 }}>
           <View style={[styles.row, { flexWrap: 'wrap', gap: 7 }]}>
-            {floorOptions.map((option) => (
-              <Pressable
-                key={option}
-                accessibilityRole="button"
-                onPress={() => setFloor(option)}
-                style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
-                  tableStyles.filter,
-                  {
-                    backgroundColor: floor === option ? '#FFF3E8' : hovered ? '#F9FAFB' : '#F4F5F6',
-                    borderColor: floor === option || hovered ? '#FF6B00' : 'transparent',
-                    transform: [{ scale: pressed ? 0.98 : 1 }],
-                  },
-                ]}
-              >
-                <Text style={tableStyles.filterText}>
-                  {locale === 'VI'
-                    ? option === 'All Floors'
-                      ? 'Tất cả tầng'
-                      : option.replace('Floor', 'Tầng')
-                    : option}
-                </Text>
-              </Pressable>
-            ))}
+            <Pressable
+              key="ALL"
+              accessibilityRole="button"
+              onPress={() => setFloor('ALL')}
+              style={[
+                tableStyles.filter,
+                {
+                  backgroundColor: floor === 'ALL' ? '#FFF7ED' : '#F3F4F6',
+                  borderColor: floor === 'ALL' ? '#D95D16' : '#E5E7E8',
+                },
+              ]}
+            >
+              <Text style={[tableStyles.filterText, floor === 'ALL' && { color: '#B9470C' }]}>
+                {copy(locale, 'All Floors', 'Tất cả tầng')} ({diningTables.length})
+              </Text>
+            </Pressable>
+
+            {floorNumbers.map((num) => {
+              const active = floor === String(num)
+              const floorCount = diningTables.filter((t: any) => Number(t.floor) === num).length
+              return (
+                <Pressable
+                  key={String(num)}
+                  accessibilityRole="button"
+                  onPress={() => setFloor(String(num))}
+                  style={[
+                    tableStyles.filter,
+                    {
+                      backgroundColor: active ? '#FFF7ED' : '#F3F4F6',
+                      borderColor: active ? '#D95D16' : '#E5E7E8',
+                    },
+                  ]}
+                >
+                  <Text style={[tableStyles.filterText, active && { color: '#B9470C' }]}>
+                    {floorName(num)} ({floorCount})
+                  </Text>
+                </Pressable>
+              )
+            })}
           </View>
 
           <Pressable accessibilityRole="button" onPress={openCreate} style={tableStyles.addButton}>
@@ -197,7 +259,7 @@ export function TableManagementScreen({ locale }: { locale: Locale }) {
 
         {tablesQuery.isLoading ? (
           <View style={{ padding: 24, alignItems: 'center' }}>
-            <ActivityIndicator color="#FF6B00" />
+            <ActivityIndicator color="#D95D16" />
           </View>
         ) : null}
 
@@ -210,19 +272,23 @@ export function TableManagementScreen({ locale }: { locale: Locale }) {
               style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
                 tableStyles.card,
                 {
-                  borderColor: hovered || selectedTable?.id === item.id ? '#FF6B00' : '#ECEEF1',
-                  backgroundColor: hovered ? '#FFF9F4' : '#FFFFFF',
-                  transform: [{ scale: pressed ? 0.98 : hovered ? 1.01 : 1 }],
+                  borderColor: hovered || selectedTable?.id === item.id ? '#D95D16' : '#E5E7E8',
+                  backgroundColor: hovered ? '#FAF8F5' : '#FFFFFF',
+                  transform: [{ scale: pressed ? 0.98 : 1 }],
                 },
               ]}
             >
               <View style={tableStyles.cardHead}>
-                <Text style={tableStyles.tableNumber}>Table {item.tableNumber}</Text>
+                <Text style={tableStyles.tableNumber}>
+                  {copy(locale, 'Table', 'Bàn')} {item.tableNumber}
+                </Text>
                 <Tag tone={tone(item.status) as any}>{label(item.status)}</Tag>
               </View>
+
               <Text style={tableStyles.meta}>
                 {floorName(item.floor)} · {item.capacity} {copy(locale, 'seats', 'chỗ')}
               </Text>
+
               <Text style={tableStyles.token}>
                 {copy(locale, 'Active sessions', 'Phiên đang mở')}: {item.diningSessions?.length ?? 0}
               </Text>
@@ -273,10 +339,10 @@ export function TableManagementScreen({ locale }: { locale: Locale }) {
               <View style={tableStyles.modalHead}>
                 <View style={{ flex: 1 }}>
                   <Text style={tableStyles.title}>
-                    Table {selectedTable.tableNumber} · {copy(locale, 'Details & Edit', 'Thông tin & Chỉnh sửa')}
+                    {copy(locale, 'Table', 'Bàn')} {selectedTable.tableNumber} · {copy(locale, 'Details & Edit', 'Chi tiết & Chỉnh sửa')}
                   </Text>
                   <Text style={tableStyles.meta}>
-                    ID: {selectedTable.id.slice(0, 8)} · {copy(locale, 'Active sessions', 'Phiên đang mở')}: {selectedTable.diningSessions?.length ?? 0}
+                    {floorName(selectedTable.floor)} · {copy(locale, 'Active sessions', 'Phiên đang mở')}: {selectedTable.diningSessions?.length ?? 0}
                   </Text>
                 </View>
                 <Pressable onPress={() => setSelectedTable(null)}><X size={18} color="#68707D" /></Pressable>
@@ -305,12 +371,12 @@ export function TableManagementScreen({ locale }: { locale: Locale }) {
                     style={[
                       tableStyles.filter,
                       {
-                        backgroundColor: formStatus === st ? '#FFF3E8' : '#F4F5F6',
-                        borderColor: formStatus === st ? '#FF6B00' : 'transparent',
+                        backgroundColor: formStatus === st ? '#FFF7ED' : '#F3F4F6',
+                        borderColor: formStatus === st ? '#D95D16' : '#E5E7E8',
                       },
                     ]}
                   >
-                    <Text style={{ fontSize: 10, fontWeight: '700', color: formStatus === st ? '#EA580C' : '#4B5563' }}>
+                    <Text style={{ fontSize: 10, fontWeight: '700', color: formStatus === st ? '#B9470C' : '#4B5563' }}>
                       {label(st)}
                     </Text>
                   </Pressable>
@@ -345,25 +411,50 @@ export function TableManagementScreen({ locale }: { locale: Locale }) {
 }
 
 const tableStyles = StyleSheet.create({
+  feedbackBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    marginBottom: 12,
+  },
+  feedbackError: { backgroundColor: '#FEF2F2', borderColor: '#FECACA' },
+  feedbackText: { flex: 1, fontSize: 12, fontWeight: '700' },
+  feedbackErrorText: { color: '#B91C1C' },
+  retrySmallBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 7,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+  },
+  retrySmallText: { fontSize: 11, fontWeight: '800', color: '#B91C1C' },
+
   filter: { paddingHorizontal: 10, paddingVertical: 7, borderRadius: 8, borderWidth: 1 },
-  filterText: { fontSize: 10, fontWeight: '700', color: '#606875' },
-  addButton: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 9, backgroundColor: '#FF6B00' },
+  filterText: { fontSize: 10, fontWeight: '700', color: '#57534E' },
+  addButton: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 9, backgroundColor: '#D95D16' },
   addButtonText: { fontSize: 11, fontWeight: '700', color: '#FFFFFF' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  card: { flexBasis: 180, flexGrow: 1, minHeight: 108, padding: 12, borderRadius: 12, borderWidth: 1 },
+  card: { flexBasis: 195, flexGrow: 1, minHeight: 100, padding: 12, borderRadius: 12, borderWidth: 1 },
   cardHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 7, flexWrap: 'wrap' },
-  tableNumber: { fontSize: 12, fontWeight: '800', color: '#0F0F12' },
-  meta: { fontSize: 10, color: '#727985', marginTop: 7 },
-  token: { fontSize: 9, color: '#969CA6', marginTop: 7 },
-  overlay: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 15, backgroundColor: 'rgba(15,15,18,.4)' },
+  tableNumber: { fontSize: 13, fontWeight: '800', color: '#1C1917' },
+  meta: { fontSize: 11, color: '#6B7280', marginTop: 6 },
+  token: { fontSize: 10, color: '#9CA3AF', marginTop: 9 },
+
+  overlay: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 15, backgroundColor: 'rgba(28,25,23,0.45)' },
   backdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
-  modal: { width: '100%', maxWidth: 460, padding: 20, borderRadius: 16, backgroundColor: '#FFFFFF' },
+  modal: { width: '100%', maxWidth: 480, maxHeight: '92%', padding: 20, borderRadius: 16, backgroundColor: '#FFFFFF' },
   modalHead: { flexDirection: 'row', gap: 12, alignItems: 'flex-start', marginBottom: 14 },
-  title: { fontSize: 15, fontWeight: '800', color: '#0F0F12' },
+  title: { fontSize: 15, fontWeight: '800', color: '#1C1917' },
   fieldLabel: { fontSize: 10, fontWeight: '700', color: '#4B5563', marginBottom: 5 },
   input: { height: 38, borderWidth: 1, borderColor: '#E5E7EB', borderRadius: 8, paddingHorizontal: 10, marginBottom: 12, color: '#111827', backgroundColor: '#FFFFFF' },
   errorText: { fontSize: 11, color: '#DC2626', marginBottom: 8 },
-  complete: { marginTop: 8, minHeight: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 9, backgroundColor: '#FF6B00' },
+  complete: { marginTop: 8, minHeight: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 9, backgroundColor: '#D95D16' },
   completeText: { fontSize: 11, fontWeight: '800', color: '#FFFFFF' },
   deleteBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 14, minHeight: 40, borderRadius: 9, borderWidth: 1, borderColor: '#FECACA', backgroundColor: '#FEF2F2' },
   deleteBtnText: { fontSize: 11, fontWeight: '700', color: '#DC2626' },

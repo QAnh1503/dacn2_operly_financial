@@ -1,5 +1,5 @@
 
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import {
   Alert,
   Image,
@@ -14,6 +14,7 @@ import {
   useWindowDimensions,
 } from 'react-native'
 import { useNavigation, useRoute } from '@react-navigation/native'
+import { useQuery } from '@tanstack/react-query'
 import {
   Users,
   Calendar as CalendarIcon,
@@ -37,6 +38,15 @@ import { useAuth } from '@/hooks/useAuth'
 import { useClientLocale } from '@/contexts/ClientLocaleContext'
 import { ROUTES } from '@/constants/routes'
 import ClientFooter from '@/components/client/ClientFooter'
+import { reservationService } from '@/services/modules/reservationService'
+import { formatCustomerUSD, parseValidPrice } from '@/utils/formatCustomerUSD'
+import {
+  DEFAULT_OPERATING_HOURS,
+  getDefaultReservationTime,
+  getEffectiveTimeBounds,
+  minutesToTime,
+  validateReservationTimeInput,
+} from '@/utils/reservationTime'
 
 interface ReservationDraft {
   partySize?: number
@@ -53,18 +63,6 @@ interface ReservationDraft {
 
 interface ReservationRouteParams {
   reservationDraft?: ReservationDraft
-}
-
-const minutesToTime = (totalMinutes: number): string => {
-  const hours = Math.floor(totalMinutes / 60)
-  const mins = totalMinutes % 60
-
-  return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`
-}
-
-const timeToMinutes = (timeStr: string): number => {
-  const [hours, mins] = timeStr.split(':').map(Number)
-  return (hours || 0) * 60 + (mins || 0)
 }
 
 const clamp = (value: number, min: number, max: number) => {
@@ -112,7 +110,6 @@ export default function ReservationScreen() {
   const currentYear = today.getFullYear()
   const currentMonth = today.getMonth()
   const currentDate = today.getDate()
-  const currentMinutes = today.getHours() * 60 + today.getMinutes()
 
   // Calendar state
   const [viewYear, setViewYear] = useState(
@@ -148,43 +145,101 @@ export default function ReservationScreen() {
     viewYear < currentYear ||
     (viewYear === currentYear && viewMonth < currentMonth)
 
-  const isWeekend = useMemo(() => {
-    const day = new Date(viewYear, viewMonth, selectedDate).getDay()
-    return day === 0 || day === 6
-  }, [viewYear, viewMonth, selectedDate])
+  const { data: operatingHoursConfig } = useQuery({
+    queryKey: ['reservations', 'operating-hours'],
+    queryFn: reservationService.getOperatingHours,
+    staleTime: 5 * 60 * 1000,
+    retry: 1,
+  })
+
+  const operatingHours = useMemo(
+    () => ({
+      openMinutes: operatingHoursConfig?.openMinutes ?? DEFAULT_OPERATING_HOURS.openMinutes,
+      closeMinutes: operatingHoursConfig?.closeMinutes ?? DEFAULT_OPERATING_HOURS.closeMinutes,
+      stepMinutes: operatingHoursConfig?.stepMinutes ?? DEFAULT_OPERATING_HOURS.stepMinutes,
+    }),
+    [operatingHoursConfig],
+  )
+
+  const selectedDayObj = useMemo(
+    () => ({ year: viewYear, monthIndex: viewMonth, day: selectedDate }),
+    [viewYear, viewMonth, selectedDate],
+  )
 
   const timeBounds = useMemo(() => {
-    const openingMinutes = isWeekend ? 7 * 60 : 8 * 60
-    const closingMinutes = isWeekend ? 23 * 60 : 22 * 60
-    const selectedDayIsToday = viewYear === currentYear && viewMonth === currentMonth && selectedDate === currentDate
-    const min = selectedDayIsToday
-      ? Math.max(openingMinutes, Math.ceil(currentMinutes / 15) * 15)
-      : openingMinutes
+    const bounds = getEffectiveTimeBounds(selectedDayObj, new Date(), operatingHours)
     return {
-      min,
-      max: closingMinutes,
-      label: min <= closingMinutes
-        ? `${minutesToTime(min)} - ${minutesToTime(closingMinutes)}`
-        : 'No more available time today',
+      min: bounds.minMinutes,
+      max: bounds.maxMinutes,
+      isToday: bounds.isToday,
+      hasSlots: bounds.hasSlots,
+      openTime: minutesToTime(operatingHours.openMinutes),
+      closeTime: minutesToTime(operatingHours.closeMinutes),
+      label: bounds.hasSlots
+        ? `${minutesToTime(operatingHours.openMinutes)} – ${minutesToTime(operatingHours.closeMinutes)}`
+        : t('Đã hết giờ nhận đặt bàn hôm nay (08:00 – 22:00)', 'No more slots available today (08:00 – 22:00)'),
     }
-  }, [isWeekend, viewYear, viewMonth, selectedDate, currentYear, currentMonth, currentDate, currentMinutes])
+  }, [selectedDayObj, operatingHours, t])
 
   // Reservation form state
   const [partySize, setPartySize] = useState(
     savedState.partySize ?? 2,
   )
 
-  const [customTime, setCustomTime] = useState(
-    savedState.selectedTime ?? '12:00',
+  const [customTime, setCustomTime] = useState(() =>
+    getDefaultReservationTime(
+      {
+        year: savedState.selectedYear ?? currentYear,
+        monthIndex: savedState.selectedMonth ? savedState.selectedMonth - 1 : currentMonth,
+        day: savedState.selectedDate ?? currentDate,
+      },
+      savedState.selectedTime,
+      new Date(),
+      DEFAULT_OPERATING_HOURS,
+    ),
   )
 
-  const timeMinutes = useMemo(() => {
-    if (timeBounds.min > timeBounds.max) return timeBounds.min
-    const parsedTime = /^([01]\d|2[0-3]):[0-5]\d$/.test(customTime)
-      ? timeToMinutes(customTime)
-      : timeBounds.min
-    return clamp(parsedTime, timeBounds.min, timeBounds.max)
-  }, [customTime, timeBounds])
+  const timeValidation = useMemo(
+    () => validateReservationTimeInput(customTime, selectedDayObj, new Date(), operatingHours),
+    [customTime, selectedDayObj, operatingHours],
+  )
+
+  const timeErrorMessage = useMemo(() => {
+    if (timeValidation.isValid) return ''
+    const hoursRange = `${minutesToTime(operatingHours.openMinutes)} – ${minutesToTime(operatingHours.closeMinutes)}`
+    switch (timeValidation.code) {
+      case 'NO_SLOTS_TODAY':
+        return t(
+          `Đã qua khung giờ mở cửa hôm nay (${hoursRange}). Vui lòng chọn ngày khác.`,
+          `No remaining slots today (${hoursRange}). Please choose another date.`,
+        )
+      case 'INVALID_FORMAT':
+        return t(
+          'Vui lòng nhập giờ theo định dạng HH:mm (ví dụ: 18:30).',
+          'Enter time in HH:mm format (e.g. 18:30).',
+        )
+      case 'OUTSIDE_HOURS':
+        return t(
+          `Giờ "${customTime.trim()}" nằm ngoài giờ mở cửa (${hoursRange}). Vui lòng chọn lại.`,
+          `Time "${customTime.trim()}" is outside operating hours (${hoursRange}).`,
+        )
+      case 'INVALID_STEP':
+        return t(
+          `Giờ đặt bàn phải theo bước ${operatingHours.stepMinutes} phút (ví dụ: 08:00, 08:15, 08:30).`,
+          `Reservation time must be in ${operatingHours.stepMinutes}-minute intervals (e.g. 08:00, 08:15, 08:30).`,
+        )
+      case 'PAST_TIME':
+        return t(
+          `Không thể chọn giờ đã qua trong ngày hôm nay. Chọn từ ${minutesToTime(timeValidation.minMinutes)} đến ${minutesToTime(timeValidation.maxMinutes)}.`,
+          `Past times are unavailable today. Choose between ${minutesToTime(timeValidation.minMinutes)} and ${minutesToTime(timeValidation.maxMinutes)}.`,
+        )
+      default:
+        return ''
+    }
+  }, [timeValidation, customTime, operatingHours, t])
+
+  const selectedTime = timeValidation.normalizedTime ?? ''
+  const timeMinutes = timeValidation.minutes
 
   const [fullName, setFullName] = useState<string | null>(savedState.fullName ?? null)
   const [phone, setPhone] = useState<string | null>(savedState.phone ?? null)
@@ -201,12 +256,10 @@ export default function ReservationScreen() {
     savedState.seatingPreferences ?? [],
   )
 
-  const selectedTime = minutesToTime(timeMinutes)
-
   const preOrderTotal = useMemo(() => {
     return items.reduce(
       (sum, item) =>
-        sum + Number(item.menuItem.price) * item.quantity,
+        sum + (parseValidPrice(item.menuItem.price) ?? 0) * item.quantity,
       0,
     )
   }, [items])
@@ -247,26 +300,22 @@ export default function ReservationScreen() {
 
   // Time controls
   const changeTime = (delta: number) => {
-    if (timeBounds.min > timeBounds.max) return
-    const nextTime = clamp(
-      timeMinutes + delta,
-      timeBounds.min,
-      timeBounds.max,
-    )
-
-    setCustomTime(minutesToTime(nextTime))
+    if (!timeBounds.hasSlots) return
+    const step = operatingHours.stepMinutes
+    const baseMinutes =
+      timeMinutes !== null
+        ? timeMinutes
+        : delta > 0
+          ? timeBounds.min - step
+          : timeBounds.max + step
+    const nextTime = clamp(baseMinutes + delta, timeBounds.min, timeBounds.max)
+    const snapped = Math.round(nextTime / step) * step
+    const clampedSnapped = clamp(snapped, timeBounds.min, timeBounds.max)
+    setCustomTime(minutesToTime(clampedSnapped))
   }
 
   const handleCustomTimeChange = (value: string) => {
     setCustomTime(value)
-
-    if (timeBounds.min > timeBounds.max || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) {
-      return
-    }
-
-    const nextTime = timeToMinutes(value)
-
-    setCustomTime(minutesToTime(clamp(nextTime, timeBounds.min, timeBounds.max)))
   }
 
   // Seating preferences
@@ -357,25 +406,20 @@ export default function ReservationScreen() {
       return
     }
 
-    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(customTime)) {
+    const currentValidation = validateReservationTimeInput(
+      customTime,
+      selectedDayObj,
+      new Date(),
+      operatingHours,
+    )
+    if (!currentValidation.isValid || !currentValidation.normalizedTime) {
       Alert.alert(
-        'Invalid reservation time',
-        'Enter a time in HH:mm format.',
-      )
-      return
-    }
-
-    const enteredTimeMinutes = timeToMinutes(customTime)
-    const reservationTime = new Date(viewYear, viewMonth, selectedDate, Math.floor(enteredTimeMinutes / 60), enteredTimeMinutes % 60)
-    if (
-      timeBounds.min > timeBounds.max ||
-      enteredTimeMinutes < timeBounds.min ||
-      enteredTimeMinutes > timeBounds.max ||
-      reservationTime.getTime() <= Date.now()
-    ) {
-      Alert.alert(
-        'Invalid reservation time',
-        t('Chọn một ngày và giờ đặt bàn trong tương lai.', 'Choose a reservation date and time in the future.'),
+        t('Giờ đặt bàn không hợp lệ', 'Invalid reservation time'),
+        timeErrorMessage ||
+          t(
+            `Vui lòng chọn giờ từ ${timeBounds.openTime} đến ${timeBounds.closeTime}.`,
+            `Please select a time between ${timeBounds.openTime} and ${timeBounds.closeTime}.`,
+          ),
       )
       return
     }
@@ -699,9 +743,7 @@ export default function ReservationScreen() {
 
                 <View style={styles.hoursBadge}>
                   <Text style={styles.hoursBadgeText}>
-                    {isWeekend
-                      ? t('Giờ cuối tuần', 'Weekend Hours')
-                      : t('Giờ ngày thường', 'Weekday Hours')}
+                    {timeBounds.openTime} – {timeBounds.closeTime}
                   </Text>
                 </View>
               </View>
@@ -723,8 +765,13 @@ export default function ReservationScreen() {
                     <Text style={styles.inputCaption}>
                       {t('GIỜ ĐÃ CHỌN', 'SELECTED TIME')}
                     </Text>
-                    <Text style={styles.selectedTime}>
-                      {selectedTime}
+                    <Text
+                      style={[
+                        styles.selectedTime,
+                        !timeValidation.isValid && styles.selectedTimeInvalid,
+                      ]}
+                    >
+                      {timeValidation.isValid ? selectedTime : '--:--'}
                     </Text>
                   </View>
 
@@ -739,36 +786,57 @@ export default function ReservationScreen() {
                       placeholder="12:00"
                       keyboardType="numbers-and-punctuation"
                       maxLength={5}
-                      style={styles.timeInput}
+                      style={[
+                        styles.timeInput,
+                        !timeValidation.isValid && styles.timeInputInvalid,
+                      ]}
                       placeholderTextColor="#A8A29E"
                     />
                   </View>
                 </View>
 
+                {timeErrorMessage !== '' && (
+                  <View style={styles.timeErrorBox}>
+                    <AlertCircle size={14} color="#DC2626" />
+                    <Text style={styles.timeErrorText}>{timeErrorMessage}</Text>
+                  </View>
+                )}
+
                 <View style={styles.timeStepper}>
                   <Pressable
-                    onPress={() => changeTime(-15)}
-                    disabled={timeMinutes <= timeBounds.min}
-                    style={styles.timeStepButton}
+                    onPress={() => changeTime(-operatingHours.stepMinutes)}
+                    disabled={!timeBounds.hasSlots || (timeMinutes !== null && timeMinutes <= timeBounds.min)}
+                    style={[
+                      styles.timeStepButton,
+                      (!timeBounds.hasSlots || (timeMinutes !== null && timeMinutes <= timeBounds.min)) &&
+                        styles.timeStepButtonDisabled,
+                    ]}
                   >
                     <Minus size={17} color="#57534E" />
                   </Pressable>
 
                   <View style={styles.timeStepInfo}>
                     <Text style={styles.timeStepTitle}>
-                      {t('Điều chỉnh mỗi 15 phút', 'Adjust in 15-minute steps')}
+                      {t(
+                        `Điều chỉnh mỗi ${operatingHours.stepMinutes} phút`,
+                        `Adjust in ${operatingHours.stepMinutes}-minute steps`,
+                      )}
                     </Text>
                     <Text style={styles.timeStepRange}>
-                      {minutesToTime(timeBounds.min)}
-                      {'  —  '}
-                      {minutesToTime(timeBounds.max)}
+                      {timeBounds.hasSlots
+                        ? `${minutesToTime(timeBounds.min)}  —  ${minutesToTime(timeBounds.max)}`
+                        : `${timeBounds.openTime}  —  ${timeBounds.closeTime}`}
                     </Text>
                   </View>
 
                   <Pressable
-                    onPress={() => changeTime(15)}
-                    disabled={timeMinutes >= timeBounds.max}
-                    style={styles.timeStepButton}
+                    onPress={() => changeTime(operatingHours.stepMinutes)}
+                    disabled={!timeBounds.hasSlots || (timeMinutes !== null && timeMinutes >= timeBounds.max)}
+                    style={[
+                      styles.timeStepButton,
+                      (!timeBounds.hasSlots || (timeMinutes !== null && timeMinutes >= timeBounds.max)) &&
+                        styles.timeStepButtonDisabled,
+                    ]}
                   >
                     <Plus size={17} color="#57534E" />
                   </Pressable>
@@ -1034,7 +1102,12 @@ export default function ReservationScreen() {
                         </Text>
 
                         <Text style={styles.cartItemTotal}>
-                          ${(menuItem.price * quantity).toFixed(2)}
+                          {(() => {
+                            const unitPrice = parseValidPrice(menuItem.price)
+                            return unitPrice === null
+                              ? t('Chưa có giá', 'Price unavailable')
+                              : formatCustomerUSD(unitPrice * quantity)
+                          })()}
                         </Text>
                       </View>
 
@@ -1131,7 +1204,7 @@ export default function ReservationScreen() {
               </Text>
 
               <Text style={styles.totalAmount}>
-                ${preOrderTotal.toFixed(2)}
+                {formatCustomerUSD(preOrderTotal)}
               </Text>
             </View>
 
@@ -1140,8 +1213,8 @@ export default function ReservationScreen() {
 
               <Text style={styles.depositNoticeText}>
                 {t(
-                  'Đơn đặt trước từ $50 trở lên yêu cầu đặt cọc 30%.',
-                  'Pre-orders of $50 or more require a 30% deposit.',
+                  'Đơn đặt trước trên $50.00 yêu cầu đặt cọc 30% (từ $50.00 trở xuống không cần đặt cọc).',
+                  'Pre-orders over $50.00 require a 30% deposit ($50.00 or less requires no deposit).',
                 )}
               </Text>
             </View>
@@ -1149,9 +1222,11 @@ export default function ReservationScreen() {
             {/* Submit */}
             <Pressable
               onPress={handleSubmit}
+              disabled={!timeValidation.isValid}
               style={({ pressed }) => [
                 styles.submitButton,
-                pressed && styles.pressed,
+                !timeValidation.isValid && styles.submitButtonDisabled,
+                pressed && timeValidation.isValid && styles.pressed,
               ]}
             >
               <Text style={styles.submitButtonText}>
@@ -1585,6 +1660,10 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
 
+  selectedTimeInvalid: {
+    color: '#DC2626',
+  },
+
   customTimeContainer: {
     alignItems: 'flex-end',
   },
@@ -1603,6 +1682,32 @@ const styles = StyleSheet.create({
     padding: 5,
   },
 
+  timeInputInvalid: {
+    borderColor: '#DC2626',
+    backgroundColor: '#FEF2F2',
+    color: '#B91C1C',
+  },
+
+  timeErrorBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 7,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    borderRadius: 10,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+  },
+
+  timeErrorText: {
+    flex: 1,
+    color: '#B91C1C',
+    fontSize: 11,
+    fontWeight: '600',
+    lineHeight: 16,
+  },
+
   timeStepper: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1619,6 +1724,10 @@ const styles = StyleSheet.create({
     borderColor: '#E7E5E4',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+
+  timeStepButtonDisabled: {
+    opacity: 0.45,
   },
 
   timeStepInfo: {
@@ -2116,6 +2225,10 @@ const styles = StyleSheet.create({
     gap: 10,
     elevation: 2,
     paddingHorizontal: 16,
+  },
+
+  submitButtonDisabled: {
+    backgroundColor: '#D6D3D1',
   },
 
   submitButtonText: {

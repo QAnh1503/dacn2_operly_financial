@@ -1,5 +1,10 @@
 import RoleNavigator from '@/navigation/RoleNavigator'
+import { ClientLocaleProvider } from '@/contexts/ClientLocaleContext'
 
 export default function WaiterNavigator() {
-  return <RoleNavigator role="WAITER" />
+  return (
+    <ClientLocaleProvider>
+      <RoleNavigator role="WAITER" />
+    </ClientLocaleProvider>
+  )
 }

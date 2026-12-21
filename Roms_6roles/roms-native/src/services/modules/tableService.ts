@@ -1,5 +1,6 @@
 import apiClient from '@/services/api.client'
 import type { Table, TableMapData } from '@/types/table.types'
+import type { WaiterAssignmentRecord } from '@/utils/waiterAssignment'
 
 export const tableService = {
   getAll: () =>
@@ -9,6 +10,8 @@ export const tableService = {
         ...t,
         name: t.name || t.tableNumber,
         tableNumber: t.tableNumber || t.name,
+        floor: Number.isFinite(Number(t.floor)) ? Number(t.floor) : t.floor,
+        capacity: Number.isFinite(Number(t.capacity)) ? Number(t.capacity) : t.capacity,
         zone: t.zone || (t.tableNumber?.toUpperCase().includes('VIP') ? 'VIP' : t.tableNumber?.toUpperCase().includes('BAR') ? 'BAR' : 'INDOOR'),
       })) as Table[]
     }),
@@ -41,4 +44,31 @@ export const tableService = {
 
   splitTable: (tableId: string) =>
     apiClient.post(`/operations/tables/${tableId}/split`).then((r) => r.data),
+
+  listWaiterAssignments: () =>
+    apiClient.get<WaiterAssignmentRecord[]>('/operations/waiter-assignments').then((r) =>
+      Array.isArray(r.data) ? r.data : [],
+    ),
+
+  createWaiterAssignment: (payload: {
+    tableId: string
+    waiterId: string
+    expectedRosterVersion: number
+    operationId: string
+    shiftAssignmentId?: string
+  }) =>
+    apiClient.post<WaiterAssignmentRecord>('/operations/waiter-assignments', payload).then((r) => r.data),
+
+  reassignWaiterAssignment: (
+    assignmentId: string,
+    payload: { waiterId: string; operationId: string; shiftAssignmentId?: string },
+  ) =>
+    apiClient
+      .post<WaiterAssignmentRecord>(`/operations/waiter-assignments/${assignmentId}/reassign`, payload)
+      .then((r) => r.data),
+
+  endWaiterAssignment: (assignmentId: string) =>
+    apiClient
+      .patch<WaiterAssignmentRecord>(`/operations/waiter-assignments/${assignmentId}/end`)
+      .then((r) => r.data),
 }

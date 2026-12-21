@@ -20,6 +20,14 @@ export interface ReservationItem {
   }
 }
 
+export interface EmailNotificationStatus {
+  status: 'SENT' | 'NOT_CONFIGURED' | 'NO_EMAIL' | 'FAILED' | 'SKIPPED_UNPAID' | string
+  sent: boolean
+  recipient: string | null
+  messageId?: string
+  reason?: string
+}
+
 export interface Reservation {
   id: string
   customerId?: string | null
@@ -36,7 +44,10 @@ export interface Reservation {
   status: ReservationStatus
   createdAt: string
   updatedAt?: string
+  preOrderTotal?: string
+  remainingAmount?: string
   reservationItems?: ReservationItem[]
+  emailNotification?: EmailNotificationStatus
 }
 
 /** Payload tạo đặt bàn mới */

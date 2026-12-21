@@ -47,6 +47,14 @@ export class OperationsController {
     return this.operations.listTables(user);
   }
 
+  @Get('waiter-orders')
+  @UseGuards(RolesGuard)
+  @Roles(RoleName.WAITER)
+  @RequirePermissions('ORDER_VIEW')
+  listWaiterOrders(@CurrentUser() user: AuthenticatedUser, @Query() query: OrderListQueryDto) {
+    return this.operations.listWaiterOrders(user, query);
+  }
+
   @Get('tables/:id')
   @RequirePermissions('TABLE_VIEW')
   getTable(

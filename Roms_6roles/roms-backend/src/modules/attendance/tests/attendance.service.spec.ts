@@ -49,11 +49,12 @@ describe('AttendanceService ownership and validation', () => {
     expect(prisma.attendance.create).toHaveBeenCalledWith({ data: { userId: 'staff-id', shiftAssignmentId: 'assignment-id', checkInTime: new Date(), outOfSchedule: false } });
   });
 
-  it('rejects check-in more than 30 minutes before shift start', async () => {
+  it('marks check-in more than 30 minutes before shift start as outOfSchedule without blocking', async () => {
     vi.setSystemTime(new Date('2026-12-14T23:29:59Z'));
     const { service, prisma } = makeService();
-    await expect(service.checkIn('assignment-id', staff)).rejects.toBeInstanceOf(ConflictException);
-    expect(prisma.attendance.create).not.toHaveBeenCalled();
+    const result = await service.checkIn('assignment-id', staff);
+    expect(result.outOfSchedule).toBe(true);
+    expect(prisma.attendance.create).toHaveBeenCalledWith({ data: { userId: 'staff-id', shiftAssignmentId: 'assignment-id', checkInTime: new Date(), outOfSchedule: true } });
   });
 
   it('records actual check-in during the shift without automatically marking lateness', async () => {
@@ -71,47 +72,22 @@ describe('AttendanceService ownership and validation', () => {
   });
 
   it.each(['2026-12-15T08:01:00Z', '2026-12-14T22:00:00Z'])(
-    'marks out-of-schedule check-in at %s when testing mode is enabled', async (now) => {
-      vi.stubEnv('ATTENDANCE_ALLOW_OUT_OF_SHIFT_CHECKIN', 'true');
+    'allows out-of-schedule check-in at %s in any environment while preserving outOfSchedule marker', async (now) => {
       vi.setSystemTime(new Date(now));
       const { service, prisma } = makeService();
       expect((await service.checkIn('assignment-id', staff)).outOfSchedule).toBe(true);
-      expect(prisma.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ action: 'ATTENDANCE_CHECK_IN', newValues: expect.objectContaining({ outOfSchedule: true, exception: 'DEVELOPMENT_OUT_OF_SHIFT', checkInTime: now.replace('Z', '.000Z') }) }) }));
+      expect(prisma.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ action: 'ATTENDANCE_CHECK_IN', newValues: expect.objectContaining({ outOfSchedule: true, exception: 'OUT_OF_SHIFT', checkInTime: now.replace('Z', '.000Z') }) }) }));
     },
   );
 
-  it('rejects out-of-schedule check-in with testing mode disabled', async () => {
-    vi.setSystemTime(new Date('2026-12-15T09:00:00Z'));
-    const { service } = makeService();
-    await expect(service.checkIn('assignment-id', staff)).rejects.toBeInstanceOf(ConflictException);
-  });
-
-  it('defaults missing testing configuration to disabled', async () => {
-    delete process.env.ATTENDANCE_ALLOW_OUT_OF_SHIFT_CHECKIN;
-    vi.setSystemTime(new Date('2026-12-15T09:00:00Z'));
-    const { service } = makeService();
-    await expect(service.checkIn('assignment-id', staff)).rejects.toBeInstanceOf(ConflictException);
-  });
-
-  it.each(['production', 'staging', ''])('never enables exceptions in environment %s', async (environment) => {
-    vi.stubEnv('NODE_ENV', environment);
-    vi.stubEnv('ATTENDANCE_ALLOW_OUT_OF_SHIFT_CHECKIN', 'true');
-    vi.setSystemTime(new Date('2026-12-15T09:00:00Z'));
-    const { service, prisma } = makeService();
-    await expect(service.checkIn('assignment-id', staff)).rejects.toBeInstanceOf(ConflictException);
-    expect(prisma.attendance.create).not.toHaveBeenCalled();
-  });
-
-  it('allows development exceptions only with an explicit true flag', async () => {
-    vi.stubEnv('NODE_ENV', 'development');
-    vi.stubEnv('ATTENDANCE_ALLOW_OUT_OF_SHIFT_CHECKIN', 'true');
+  it('allows out-of-schedule check-in even in production environment', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
     vi.setSystemTime(new Date('2026-12-15T09:00:00Z'));
     const { service } = makeService();
     expect((await service.checkIn('assignment-id', staff)).outOfSchedule).toBe(true);
   });
 
-  it('does not invent an assignment when testing mode is enabled but none exists', async () => {
-    vi.stubEnv('ATTENDANCE_ALLOW_OUT_OF_SHIFT_CHECKIN', 'true');
+  it('still rejects unknown assignment ID when checking in via assignment endpoint', async () => {
     const { service, prisma } = makeService();
     prisma.shiftAssignment.findUnique.mockResolvedValue(null);
     await expect(service.checkIn('missing-id', staff)).rejects.toBeInstanceOf(NotFoundException);
@@ -195,37 +171,36 @@ describe('AttendanceService ownership and validation', () => {
     expect((await service.checkIn('assignment-id', staff)).outOfSchedule).toBe(false);
   });
 
-  it('rejects check-in after an overnight shift ends', async () => {
+  it('records flexible check-in after an overnight shift ends without blocking', async () => {
     vi.setSystemTime(new Date('2026-12-15T23:01:00Z')); // Dec 16 06:01 Vietnam.
     const { service, prisma } = makeService();
     prisma.shiftAssignment.findUnique.mockResolvedValue({ id: 'assignment-id', userId: 'staff-id', assignedDate: new Date('2026-12-15T00:00:00Z'), shift: { startTime: '22:00', endTime: '06:00' } });
-    await expect(service.checkIn('assignment-id', staff)).rejects.toBeInstanceOf(ConflictException);
+    expect((await service.checkIn('assignment-id', staff)).outOfSchedule).toBe(true);
+    expect(prisma.attendance.create).toHaveBeenCalledTimes(1);
   });
 
-  it('persists a no-assignment test check-in with the authenticated owner and actual time', async () => {
-    vi.stubEnv('ATTENDANCE_ALLOW_OUT_OF_SHIFT_CHECKIN', 'true');
+  it('persists a flexible no-assignment check-in at any time and environment with real timestamp', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
     const { service, prisma } = makeService();
     const result = await service.checkInWithoutAssignment(staff);
     expect(result).toMatchObject({ userId: 'staff-id', shiftAssignmentId: null, outOfSchedule: true, checkInTime: new Date() });
     expect(prisma.shiftAssignment.findUnique).not.toHaveBeenCalled();
     expect(prisma.shiftAssignment.create).not.toHaveBeenCalled();
-    expect(prisma.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ newValues: expect.objectContaining({ exception: 'DEVELOPMENT_NO_ASSIGNMENT', shiftAssignmentId: null }) }) }));
+    expect(prisma.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ newValues: expect.objectContaining({ exception: 'FLEXIBLE_UNASSIGNED_CHECKIN', shiftAssignmentId: null }) }) }));
   });
 
-  it.each(['false', undefined])('rejects no-assignment check-in when flag is %s', async (flag) => {
-    if (flag === undefined) delete process.env.ATTENDANCE_ALLOW_OUT_OF_SHIFT_CHECKIN;
-    else vi.stubEnv('ATTENDANCE_ALLOW_OUT_OF_SHIFT_CHECKIN', flag);
+  it.each([RoleName.CUSTOMER, RoleName.ADMIN])('still rejects non-staff role %s on flexible check-in', async (role) => {
     const { service, prisma } = makeService();
-    await expect(service.checkInWithoutAssignment(staff)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.checkInWithoutAssignment({ ...staff, role })).rejects.toBeInstanceOf(ForbiddenException);
     expect(prisma.attendance.create).not.toHaveBeenCalled();
   });
 
-  it('rejects no-assignment check-in in production even with the flag enabled', async () => {
-    vi.stubEnv('NODE_ENV', 'production');
-    vi.stubEnv('ATTENDANCE_ALLOW_OUT_OF_SHIFT_CHECKIN', 'true');
+  it('allows starting a new flexible session after prior session check-out without overwriting history', async () => {
     const { service, prisma } = makeService();
-    await expect(service.checkInWithoutAssignment(staff)).rejects.toBeInstanceOf(ForbiddenException);
-    expect(prisma.attendance.create).not.toHaveBeenCalled();
+    prisma.attendance.findFirst.mockResolvedValue(null);
+    const second = await service.checkInWithoutAssignment(staff);
+    expect(second).toMatchObject({ userId: 'staff-id', shiftAssignmentId: null, checkInTime: new Date() });
+    expect(prisma.attendance.update).not.toHaveBeenCalled();
   });
 
   it('completes no-assignment checkout by attendance ID after the testing flag is disabled', async () => {

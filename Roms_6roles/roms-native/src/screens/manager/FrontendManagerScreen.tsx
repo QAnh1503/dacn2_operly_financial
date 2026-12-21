@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native'
+import { SafeAreaView } from 'react-native-safe-area-context'
 import { useAuth } from '@/hooks/useAuth'
 import { Sidebar } from '@/frontendManager/components/Sidebar'
 import { Header } from '@/frontendManager/components/Header'
@@ -76,7 +77,7 @@ export default function FrontendManagerScreen() {
   }
 
   return (
-    <View style={styles.root}>
+    <SafeAreaView edges={['top']} style={styles.root}>
       {!isMobile ? <View style={styles.desktopRail}><Sidebar active={active} onSelect={select} locale={locale} open isMobile={false} onClose={() => {}} /></View> : null}
       <View style={styles.main}>
         <Header title={title} locale={locale} onLocaleChange={setLocale} horizon={horizon} compact={isMobile} showHorizon={active.includes('Forecast') || active === 'overview' || active === 'demandForecast' || active === 'inventoryOptimize'} onHorizonChange={setHorizon} onMenu={() => setMenuOpen(true)} />
@@ -86,7 +87,7 @@ export default function FrontendManagerScreen() {
       </View>
       {isMobile && menuOpen ? <Sidebar active={active} onSelect={select} locale={locale} open isMobile onClose={() => setMenuOpen(false)} /> : null}
       <LogoutModal visible={logoutOpen} locale={locale} onClose={() => setLogoutOpen(false)} onConfirm={() => { setLogoutOpen(false); void logout() }} />
-    </View>
+    </SafeAreaView>
   )
 }
 

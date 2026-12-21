@@ -9,6 +9,7 @@ import { InventoryModule } from './modules/inventory/inventory.module.js';
 import { FinanceModule } from './modules/finance/finance.module.js';
 import { AttendanceModule } from './modules/attendance/attendance.module.js';
 import { AdminModule } from './modules/admin/admin.module.js';
+import { MailModule } from './modules/mail/mail.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { AiModule } from './modules/ai/ai.module.js';
 
@@ -17,6 +18,7 @@ import { AiModule } from './modules/ai/ai.module.js';
 @Module({
 imports: [
   PrismaModule,
+  MailModule,
   AuthModule,
   AnalyticsModule,
   CatalogModule,

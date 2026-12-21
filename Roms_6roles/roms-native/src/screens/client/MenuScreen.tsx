@@ -31,7 +31,7 @@ import { menuService } from '@/services/modules/menuService'
 import { queryKeys } from '@/constants/queryKeys'
 import { useClientLocale } from '@/contexts/ClientLocaleContext'
 import { ROUTES } from '@/constants/routes'
-import { formatCustomerUSD } from '@/utils/formatCustomerUSD'
+import { formatCustomerUSD, parseValidPrice } from '@/utils/formatCustomerUSD'
 
 const COLORS = {
   background: '#FFFAF2',
@@ -118,12 +118,13 @@ export default function MenuScreen() {
   const filteredDishes = useMemo(() => {
     const normalizedSearch = searchQuery.trim().toLocaleLowerCase()
     return menuItems.filter((dish) => {
+      const dishCategoryId = dish.categoryId ?? dish.category?.id ?? ''
       const matchCategory =
         selectedCategory === 'All' ||
-        dish.categoryId === selectedCategory
+        dishCategoryId === selectedCategory
 
-      const price = Number(dish.price ?? 0)
-      const matchPrice = price >= 5 && price <= maxPrice
+      const price = parseValidPrice(dish.price)
+      const matchPrice = price !== null && price >= 0 && price <= maxPrice
 
       const searchableText = [
         dish.name,
@@ -138,7 +139,7 @@ export default function MenuScreen() {
 
       const matchTag =
         !selectedTag ||
-        dish.categoryId === selectedTag
+        dishCategoryId === selectedTag
 
       return matchCategory && matchPrice && matchSearch && matchTag
     })
@@ -157,7 +158,7 @@ export default function MenuScreen() {
     }
 
     return menuItems.filter(
-      (dish) => dish.categoryId === categoryId,
+      (dish) => (dish.categoryId ?? dish.category?.id) === categoryId,
     ).length
   }
 
@@ -165,7 +166,7 @@ export default function MenuScreen() {
   const cartCategoryIds = useMemo(
     () =>
       new Set(
-        cartItems.map(({ menuItem }) => menuItem.categoryId),
+        cartItems.map(({ menuItem }) => menuItem.categoryId ?? menuItem.category?.id),
       ),
     [cartItems],
   )
@@ -185,16 +186,19 @@ export default function MenuScreen() {
         (dish) =>
           dish.isAvailable &&
           !dish.isLowStock &&
+          parseValidPrice(dish.price) !== null &&
           !cartDishIds.has(dish.id),
       )
       .sort((a, b) => {
+        const aCat = a.categoryId ?? a.category?.id
+        const bCat = b.categoryId ?? b.category?.id
         const aScore =
           (a.isRecommendable ? 2 : 0) +
-          (cartCategoryIds.has(a.categoryId) ? 1 : 0)
+          (cartCategoryIds.has(aCat) ? 1 : 0)
 
         const bScore =
           (b.isRecommendable ? 2 : 0) +
-          (cartCategoryIds.has(b.categoryId) ? 1 : 0)
+          (cartCategoryIds.has(bCat) ? 1 : 0)
 
         return bScore - aScore
       })
@@ -206,18 +210,18 @@ export default function MenuScreen() {
   }
 
   const handleAddToCart = (dish: any) => {
-    if (!dish.isAvailable || dish.isLowStock) {
+    const validPrice = parseValidPrice(dish.price)
+    if (!dish.isAvailable || dish.isLowStock || validPrice === null) {
       Alert.alert(
         t('Không thể thêm món', 'Unavailable dish'),
-        t(
-          'Món ăn hiện không khả dụng.',
-          'This dish is currently unavailable.',
-        ),
+        validPrice === null
+          ? t('Món ăn hiện chưa có giá hợp lệ.', 'This dish has no available price.')
+          : t('Món ăn hiện không khả dụng.', 'This dish is currently unavailable.'),
       )
       return
     }
 
-    addItem(dish, 1)
+    addItem({ ...dish, price: validPrice }, 1)
 
     Alert.alert(
       t('Đã thêm vào giỏ hàng', 'Added to cart'),
@@ -404,7 +408,12 @@ export default function MenuScreen() {
 
                       <View style={styles.recommendationBottom}>
                         <Text style={styles.recommendationPrice}>
-                          {formatCustomerUSD(Number(dish.price ?? 0))}
+                          {(() => {
+                            const price = parseValidPrice(dish.price)
+                            return price === null
+                              ? t('Chưa có giá', 'Price unavailable')
+                              : formatCustomerUSD(price)
+                          })()}
                         </Text>
 
                         <Pressable
@@ -554,10 +563,10 @@ export default function MenuScreen() {
                       style={styles.priceAdjustButton}
                       onPress={() =>
                         setMaxPrice((value) =>
-                          Math.max(5, value - 5),
+                          Math.max(0, value - 5),
                         )
                       }
-                      disabled={maxPrice <= 5}
+                      disabled={maxPrice <= 0}
                     >
                       <Text style={styles.priceAdjustText}>−</Text>
                     </Pressable>
@@ -567,7 +576,7 @@ export default function MenuScreen() {
                         style={[
                           styles.priceProgress,
                           {
-                            width: `${((maxPrice - 5) / 45) * 100}%`,
+                            width: `${(maxPrice / 50) * 100}%`,
                           },
                         ]}
                       />
@@ -587,7 +596,7 @@ export default function MenuScreen() {
                   </View>
 
                   <View style={styles.priceFooter}>
-                    <Text style={styles.priceRange}>$5</Text>
+                    <Text style={styles.priceRange}>$0</Text>
 
                     <Pressable onPress={() => setMaxPrice(50)}>
                       <Text style={styles.resetText}>
@@ -845,17 +854,22 @@ export default function MenuScreen() {
 
                           <View style={styles.dishBottom}>
                             <Text style={styles.dishPrice}>
-                              {formatCustomerUSD(Number(dish.price ?? 0))}
+                              {(() => {
+                                const price = parseValidPrice(dish.price)
+                                return price === null
+                                  ? t('Chưa có giá', 'Price unavailable')
+                                  : formatCustomerUSD(price)
+                              })()}
                             </Text>
 
                             <Pressable
-                              disabled={unavailable}
+                              disabled={unavailable || parseValidPrice(dish.price) === null}
                               onPress={() =>
                                 handleAddToCart(dish)
                               }
                               style={[
                                 styles.addButton,
-                                unavailable &&
+                                (unavailable || parseValidPrice(dish.price) === null) &&
                                   styles.addButtonDisabled,
                               ]}
                             >

@@ -96,25 +96,48 @@ const orderListSelect = {
   },
 } satisfies Prisma.OrderSelect;
 
+const waiterOrderSelect = {
+  id: true,
+  orderCode: true,
+  sessionId: true,
+  status: true,
+  totalAmount: true,
+  createdAt: true,
+  session: {
+    select: {
+      id: true,
+      sessionCode: true,
+      customerCount: true,
+      status: true,
+      table: { select: { id: true, tableNumber: true, floor: true, capacity: true, status: true } },
+    },
+  },
+  orderItems: {
+    select: {
+      id: true,
+      quantity: true,
+      notes: true,
+      itemStatus: true,
+      menuItem: { select: { name: true } },
+    },
+    orderBy: { createdAt: 'asc' },
+  },
+} satisfies Prisma.OrderSelect;
+
 @Injectable()
 export class OperationsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  listTables(user: AuthenticatedUser) {
+  listTables(_user: AuthenticatedUser) {
     return this.prisma.table.findMany({
-      where:
-        user.role === RoleName.WAITER
-          ? { waiterAssignments: { some: { waiterId: user.userId, endedAt: null } } }
-          : undefined,
       orderBy: [{ floor: 'asc' }, { tableNumber: 'asc' }],
       select: tableSelect,
     });
   }
 
-  async getTable(id: string, user: AuthenticatedUser) {
+  async getTable(id: string, _user: AuthenticatedUser) {
     const table = await this.prisma.table.findUnique({ where: { id }, select: tableSelect });
     if (!table) throw new NotFoundException('Table not found');
-    await this.assertWaiterAssigned(user, id);
     return table;
   }
 
@@ -183,11 +206,10 @@ export class OperationsService {
 
   async updateTableStatus(id: string, status: TableStatus, user: AuthenticatedUser, expectedUpdatedAt?: string) {
     if (user.role !== RoleName.WAITER && user.role !== RoleName.MANAGER) {
-      throw new ForbiddenException('Table status changes require authorized management or an assigned waiter');
+      throw new ForbiddenException('Table status changes require authorized management or waiter access');
     }
     return lifecycleTransaction(this.prisma, async (tx) => {
       await lockTable(tx, id);
-      if (user.role === RoleName.WAITER) await this.lockWaiterAssignment(tx, id, user.userId);
       const current = await tx.table.findUnique({ where: { id }, select: { id: true, status: true, updatedAt: true } });
       if (!current) throw new NotFoundException('Table not found');
       // The same table can reach CLEANING repeatedly. Tie completion to the observed cycle.
@@ -211,42 +233,32 @@ export class OperationsService {
     });
   }
 
-  async listSessions(user: AuthenticatedUser, tableId?: string) {
-    if (user.role === RoleName.WAITER && tableId) {
-      await this.assertWaiterAssigned(user, tableId);
-    }
+  async listSessions(_user: AuthenticatedUser, tableId?: string) {
     return this.prisma.diningSession.findMany({
       where: {
         ...(tableId ? { tableId } : {}),
-        ...(user.role === RoleName.WAITER
-          ? { table: { waiterAssignments: { some: { waiterId: user.userId, endedAt: null } } } }
-          : {}),
       },
       orderBy: { startTime: 'desc' },
       select: sessionSelect,
     });
   }
 
-  async getSession(id: string, user: AuthenticatedUser) {
+  async getSession(id: string, _user: AuthenticatedUser) {
     const session = await this.prisma.diningSession.findUnique({
       where: { id },
       select: sessionSelect,
     });
     if (!session) throw new NotFoundException('Dining session not found');
-    await this.assertWaiterAssigned(user, session.tableId);
     return session;
   }
 
   async callForPayment(id: string, actor: AuthenticatedUser) {
     if (actor.role !== 'WAITER') throw new ForbiddenException('Waiter access required');
     return this.prisma.$transaction(async tx => {
-      const located = await tx.diningSession.findFirst({ where: { id,
-        table: { waiterAssignments: { some: { waiterId: actor.userId, endedAt: null } } } },
-        select: { tableId: true } });
+      const located = await tx.diningSession.findFirst({ where: { id }, select: { tableId: true } });
       if (!located) throw new NotFoundException('Session not found');
       await lockTable(tx, located.tableId);
       await lockSession(tx, id);
-      const assignmentId = await this.lockWaiterAssignment(tx, located.tableId, actor.userId);
       const session = await tx.diningSession.findFirst({
         where: { id, tableId: located.tableId, status: 'OPEN', table: { status: 'OCCUPIED' } },
         select: { orders: { where: { status: { not: 'CANCELLED' } }, select: { id: true } } },
@@ -257,7 +269,7 @@ export class OperationsService {
       const existing = await tx.auditLog.findFirst({ where, select });
       if (existing) return existing;
       return tx.auditLog.create({ data: { ...where, userId: actor.userId,
-        newValues: { assignmentId, tableId: located.tableId, orderIds: session.orders.map(o => o.id) } }, select });
+        newValues: { tableId: located.tableId, orderIds: session.orders.map(o => o.id) } }, select });
     });
   }
 
@@ -283,7 +295,6 @@ export class OperationsService {
           await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "reservations"
             WHERE "id" = ${dto.reservationId}::uuid AND "table_id" = ${dto.tableId}::uuid FOR UPDATE`);
         }
-        if (user.role === RoleName.WAITER) await this.lockWaiterAssignment(tx, dto.tableId, user.userId);
         const table = await tx.table.findUnique({ where: { id: dto.tableId }, select: { status: true, capacity: true } });
         if (!table) throw new NotFoundException('Table not found');
         if (dto.customerCount && dto.customerCount > table.capacity) throw new ConflictException('Table capacity exceeded');
@@ -497,11 +508,7 @@ export class OperationsService {
     const where: Prisma.OrderWhereInput = {
       ...(query.status ? { status: query.status } : {}),
       ...(query.sessionId ? { sessionId: query.sessionId } : {}),
-      ...(user.role === RoleName.CUSTOMER
-        ? { customerId: user.userId }
-        : user.role === RoleName.WAITER
-          ? { session: { table: { waiterAssignments: { some: { waiterId: user.userId, endedAt: null } } } } }
-          : {}),
+      ...(user.role === RoleName.CUSTOMER ? { customerId: user.userId } : {}),
     };
     const page = query.page || 1;
     const pageSize = query.pageSize || 50;
@@ -518,14 +525,36 @@ export class OperationsService {
     return { data, pagination: { page, pageSize, total, pageCount: Math.ceil(total / pageSize) } };
   }
 
+  async listWaiterOrders(user: AuthenticatedUser, query: OrderListQueryDto) {
+    if (user.role !== RoleName.WAITER) throw new ForbiddenException('Waiter access is required');
+    const where: Prisma.OrderWhereInput = {
+      ...(query.status
+        ? { status: query.status }
+        : { status: { notIn: [OrderStatus.CANCELLED, OrderStatus.COMPLETED] } }),
+      ...(query.sessionId ? { sessionId: query.sessionId } : {}),
+      session: {
+        status: { in: [SessionStatus.OPEN, SessionStatus.PAYING] },
+      },
+    };
+    const page = query.page || 1;
+    const pageSize = query.pageSize || 50;
+    const [data, total] = await this.prisma.$transaction([
+      this.prisma.order.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        select: waiterOrderSelect,
+      }),
+      this.prisma.order.count({ where }),
+    ]);
+    return { data, pagination: { page, pageSize, total, pageCount: Math.ceil(total / pageSize) } };
+  }
+
   async getOrder(id: string, user: AuthenticatedUser) {
     const where: Prisma.OrderWhereInput = {
       id,
-      ...(user.role === RoleName.CUSTOMER
-        ? { customerId: user.userId }
-        : user.role === RoleName.WAITER
-          ? { session: { table: { waiterAssignments: { some: { waiterId: user.userId, endedAt: null } } } } }
-          : {}),
+      ...(user.role === RoleName.CUSTOMER ? { customerId: user.userId } : {}),
     };
     const order = await this.prisma.order.findFirst({ where, select: orderSelect });
     if (!order) throw new NotFoundException('Order not found');
@@ -562,7 +591,6 @@ export class OperationsService {
       }
       const item = order.orderItems.find((line) => line.id === itemId);
       if (!item) throw new NotFoundException('Order item not found');
-      const assignmentId = await this.lockWaiterAssignment(tx, order.session.tableId, actor.userId);
       if (order.status !== OrderStatus.IN_PROGRESS && order.status !== OrderStatus.SERVED && order.status !== OrderStatus.COMPLETED) {
         throw new ConflictException('Order is not eligible for serving');
       }
@@ -605,7 +633,7 @@ export class OperationsService {
       await tx.auditLog.create({ data: {
         userId: actor.userId, action: 'ORDER_ITEM_SERVED', entityName: 'order_items', entityId: itemId,
         oldValues: { itemStatus: item.itemStatus, orderStatus: order.status },
-        newValues: { itemStatus: OrderItemStatus.SERVED, orderStatus: nextStatus, orderId, sessionId: order.sessionId, assignmentId },
+        newValues: { itemStatus: OrderItemStatus.SERVED, orderStatus: nextStatus, orderId, sessionId: order.sessionId },
       } });
       const updated = await tx.orderItem.findUniqueOrThrow({ where: { id: itemId }, select });
       return { ...updated, orderStatus: nextStatus };
@@ -715,9 +743,6 @@ export class OperationsService {
             session.table.status !== TableStatus.OCCUPIED) {
           throw new ConflictException('Orders can only be added to an open dining session');
         }
-        if (kind === 'STAFF' && user.role === RoleName.WAITER) {
-          await this.lockWaiterAssignment(tx, session.tableId, user.userId);
-        }
         return this.createOrderInTransaction(tx, sessionId, items, user, kind);
       },
     );
@@ -773,30 +798,5 @@ export class OperationsService {
     });
     await tx.auditLog.create({ data: { userId: user.userId, action: kind === 'CUSTOMER' ? 'CUSTOMER_ORDER_CREATED' : 'STAFF_ORDER_CREATED', entityName: 'orders', entityId: order.id, newValues: { sessionId, itemCount: items.length, totalAmount: total.toString(), customerId: kind === 'CUSTOMER' ? user.userId : null } } });
     return order;
-  }
-
-  private async lockWaiterAssignment(tx: Prisma.TransactionClient, tableId: string, waiterId: string) {
-    // A concurrent assignment end must wait until the authorized write commits.
-    const [assignment] = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-      SELECT "id" FROM "table_waiter_assignments"
-      WHERE "table_id" = ${tableId}::uuid AND "waiter_id" = ${waiterId}::uuid
-        AND "ended_at" IS NULL
-      ORDER BY "id" LIMIT 1 FOR SHARE
-    `);
-    if (!assignment) throw new ForbiddenException('Waiter is not assigned to this table');
-    return assignment.id;
-  }
-
-  private async assertWaiterAssigned(
-    user: AuthenticatedUser,
-    tableId: string,
-    tx: Prisma.TransactionClient | PrismaService = this.prisma,
-  ) {
-    if (user.role !== RoleName.WAITER) return;
-    const assignment = await tx.tableWaiterAssignment.findFirst({
-      where: { waiterId: user.userId, tableId, endedAt: null },
-      select: { id: true },
-    });
-    if (!assignment) throw new ForbiddenException('Waiter is not assigned to this table');
   }
 }

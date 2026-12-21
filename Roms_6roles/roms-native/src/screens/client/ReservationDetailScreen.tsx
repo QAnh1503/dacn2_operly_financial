@@ -22,16 +22,24 @@ import {
   RotateCw,
   AlertCircle,
   MapPin,
+  Mail,
 } from 'lucide-react-native'
 
 import { useClientLocale } from '@/contexts/ClientLocaleContext'
 import { reservationService } from '@/services/modules/reservationService'
 import { ROUTES } from '@/constants/routes'
-import { formatCustomerUSD } from '@/utils/formatCustomerUSD'
+import {
+  calculateReservationRemainingUSD,
+  formatCustomerUSD,
+  parseValidPrice,
+} from '@/utils/formatCustomerUSD'
+import DemoQrCard from '@/components/client/DemoQrCard'
+import type { EmailNotificationStatus } from '@/types/reservation.types'
 
 interface ReservationDetailRouteParams {
   reservationId?: string
   id?: string
+  emailNotification?: EmailNotificationStatus
 }
 
 const statusConfig: Record<
@@ -98,8 +106,8 @@ function formatDateTime(value: string) {
 }
 
 function formatMoney(value: unknown) {
-  const amount = Number(value ?? 0)
-  return formatCustomerUSD(Number.isFinite(amount) ? amount : 0)
+  const amount = parseValidPrice(value)
+  return amount === null ? '--' : formatCustomerUSD(amount)
 }
 
 export default function ReservationDetailScreen() {
@@ -113,6 +121,7 @@ export default function ReservationDetailScreen() {
 
   const params = (route.params ?? {}) as ReservationDetailRouteParams
   const reservationId = params.reservationId || params.id || ''
+  const emailNotification = params.emailNotification
 
   const {
     data: reservation,
@@ -191,6 +200,31 @@ export default function ReservationDetailScreen() {
   const StatusIcon = status.icon
 
   const reservationItems = reservation.reservationItems ?? []
+  const shortCode = String(reservation.id).slice(0, 8).toUpperCase()
+  const computedPreOrderTotal = reservationItems.reduce((sum: number, item: any) => {
+    const unit = parseValidPrice(item.unitPrice) ?? 0
+    return sum + unit * Number(item.quantity ?? 0)
+  }, 0)
+  const resolvedTotal =
+    parseValidPrice(reservation.preOrderTotal) ?? computedPreOrderTotal
+  const depositAmountNum = parseValidPrice(reservation.depositAmount) ?? 0
+  const remainingAmountNum =
+    parseValidPrice(reservation.remainingAmount) ??
+    calculateReservationRemainingUSD(resolvedTotal, depositAmountNum)
+  const qrPaymentStatus =
+    reservation.depositStatus === 'PAID'
+      ? 'PAID'
+      : reservation.depositStatus === 'REFUNDED'
+        ? 'REFUNDED'
+        : 'UNPAID'
+  const paymentStatusLabel =
+    reservation.depositStatus === 'PAID'
+      ? t('Đã thanh toán (Xác nhận hệ thống)', 'Paid (Verified by backend)')
+      : reservation.depositStatus === 'REFUNDED'
+        ? t('Đã hoàn tiền', 'Refunded')
+        : depositAmountNum > 0
+          ? t('Chưa thanh toán • Chưa hỗ trợ thanh toán trực tuyến', 'Unpaid • Online payment not supported')
+          : t('Chưa thanh toán hóa đơn (Không yêu cầu cọc trước)', 'Unpaid (No deposit required)')
 
   return (
     <ScrollView
@@ -268,6 +302,43 @@ export default function ReservationDetailScreen() {
             )}
           </Text>
         </View>
+
+        {emailNotification ? (
+          <View
+            style={[
+              styles.emailNoticeBox,
+              emailNotification.sent ? styles.emailNoticeSent : styles.emailNoticePending,
+            ]}
+          >
+            <Mail size={16} color={emailNotification.sent ? '#047857' : '#92400E'} />
+            <Text
+              style={[
+                styles.emailNoticeText,
+                { color: emailNotification.sent ? '#047857' : '#92400E' },
+              ]}
+            >
+              {emailNotification.sent && emailNotification.recipient
+                ? t(
+                    `Đã gửi email xác nhận đặt bàn tới ${emailNotification.recipient}.`,
+                    `Confirmation email sent to ${emailNotification.recipient}.`,
+                  )
+                : emailNotification.status === 'NOT_CONFIGURED'
+                  ? t(
+                      'Chưa gửi email xác nhận: máy chủ chưa cấu hình SMTP.',
+                      'Confirmation email not sent: SMTP is not configured on the server.',
+                    )
+                  : emailNotification.status === 'NO_EMAIL'
+                    ? t(
+                        'Chưa gửi email xác nhận: tài khoản của bạn chưa có địa chỉ email.',
+                        'Confirmation email not sent: your account has no email address.',
+                      )
+                    : t(
+                        `Không gửi được email xác nhận (${emailNotification.reason || 'SMTP error'}). Đơn đặt bàn vẫn đã được lưu.`,
+                        `Could not send confirmation email (${emailNotification.reason || 'SMTP error'}). Your reservation was still saved.`,
+                      )}
+            </Text>
+          </View>
+        ) : null}
 
         <View style={styles.detailsSection}>
           <Text style={styles.sectionTitle}>
@@ -441,6 +512,50 @@ export default function ReservationDetailScreen() {
               })}
             </View>
           )}
+
+          <View style={styles.receiptBox}>
+            <Text style={styles.receiptTitle}>
+              {t('Biên lai đặt bàn / đặt trước', 'Reservation Receipt Summary')}
+            </Text>
+            <View style={styles.receiptRow}>
+              <Text style={styles.receiptLabel}>{t('Tổng món đặt trước:', 'Pre-order total:')}</Text>
+              <Text style={styles.receiptValue}>{formatMoney(resolvedTotal)}</Text>
+            </View>
+            <View style={styles.receiptRow}>
+              <Text style={styles.receiptLabel}>{t('Tiền cọc:', 'Deposit:')}</Text>
+              <Text style={styles.receiptValue}>{formatMoney(depositAmountNum)}</Text>
+            </View>
+            <View style={styles.receiptRow}>
+              <Text style={styles.receiptLabel}>{t('Số tiền còn lại (sau cọc):', 'Remaining (after deposit):')}</Text>
+              <Text style={styles.receiptValue}>{formatMoney(remainingAmountNum)}</Text>
+            </View>
+            <View style={styles.receiptRow}>
+              <Text style={styles.receiptLabel}>{t('Trạng thái thanh toán:', 'Payment status:')}</Text>
+              <Text
+                style={[
+                  styles.receiptStatusValue,
+                  qrPaymentStatus === 'PAID'
+                    ? styles.receiptStatusPaid
+                    : styles.receiptStatusUnpaid,
+                ]}
+              >
+                {paymentStatusLabel}
+              </Text>
+            </View>
+          </View>
+
+          <DemoQrCard
+            kind="RESERVATION"
+            referenceCode={shortCode}
+            totalFormatted={formatMoney(resolvedTotal)}
+            paymentStatus={qrPaymentStatus}
+            depositLabel={formatMoney(depositAmountNum)}
+            remainingLabel={formatMoney(remainingAmountNum)}
+            subtitle={t(
+              'Xuất trình mã tham chiếu này khi tới nhà hàng hoặc đối chiếu đơn đặt trước.',
+              'Present this reference code on arrival or for pre-order reference.',
+            )}
+          />
         </View>
 
         <View style={styles.actions}>
@@ -940,6 +1055,72 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '800',
     flexShrink: 0,
+  },
+
+  emailNoticeBox: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 9,
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  emailNoticeSent: {
+    backgroundColor: '#ECFDF5',
+    borderColor: '#A7F3D0',
+  },
+  emailNoticePending: {
+    backgroundColor: '#FFFBEB',
+    borderColor: '#FDE68A',
+  },
+  emailNoticeText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    lineHeight: 18,
+  },
+  receiptBox: {
+    backgroundColor: '#FAF8F5',
+    borderWidth: 1,
+    borderColor: '#E7E5E4',
+    borderRadius: 14,
+    padding: 14,
+    gap: 8,
+  },
+  receiptTitle: {
+    color: '#1C1917',
+    fontSize: 13,
+    fontWeight: '800',
+    marginBottom: 2,
+  },
+  receiptRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+  },
+  receiptLabel: {
+    color: '#78716C',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  receiptValue: {
+    color: '#1C1917',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  receiptStatusValue: {
+    flex: 1,
+    textAlign: 'right',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  receiptStatusPaid: {
+    color: '#047857',
+  },
+  receiptStatusUnpaid: {
+    color: '#B91C1C',
   },
 
   actions: {

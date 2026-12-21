@@ -5,6 +5,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import {
@@ -16,6 +17,7 @@ import {
 } from '../../generated/prisma/client.js';
 import type { AuthenticatedUser } from '../../auth/decorators/current-user.decorator.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
+import { MailService, type EmailNotificationResult } from '../mail/mail.service.js';
 import { lifecycleTransaction, lockTable } from '../operations/lifecycle-locks.js';
 import type {
   CreateReservationDto,
@@ -23,6 +25,15 @@ import type {
   UpdateKitchenItemStatusDto,
   UpdateReservationStatusDto,
 } from './dto/workflows.dto.js';
+
+export const RESERVATION_OPERATING_HOURS = {
+  openTime: '08:00',
+  closeTime: '22:00',
+  openMinutes: 8 * 60,
+  closeMinutes: 22 * 60,
+  stepMinutes: 15,
+  timezone: 'Asia/Ho_Chi_Minh',
+} as const;
 
 // Reservations store instants. Interpret offset-free local input in
 // Asia/Ho_Chi_Minh (UTC+07), independently of the Node process timezone.
@@ -33,9 +44,35 @@ export function reservationInstant(input: string) {
   return date;
 }
 
+export function assertReservationOperatingHours(date: Date) {
+  // Convert instant to Vietnam local time (UTC+07) regardless of server TZ.
+  const vnTime = new Date(date.getTime() + 7 * 3600_000);
+  const minutes = vnTime.getUTCHours() * 60 + vnTime.getUTCMinutes();
+  const seconds = vnTime.getUTCSeconds();
+  const ms = vnTime.getUTCMilliseconds();
+  if (
+    minutes < RESERVATION_OPERATING_HOURS.openMinutes ||
+    minutes > RESERVATION_OPERATING_HOURS.closeMinutes
+  ) {
+    throw new UnprocessableEntityException(
+      `Reservation time must be between ${RESERVATION_OPERATING_HOURS.openTime} and ${RESERVATION_OPERATING_HOURS.closeTime} (${RESERVATION_OPERATING_HOURS.timezone})`,
+    );
+  }
+  if (minutes % RESERVATION_OPERATING_HOURS.stepMinutes !== 0 || seconds !== 0 || ms !== 0) {
+    throw new UnprocessableEntityException(
+      `Reservation time must follow ${RESERVATION_OPERATING_HOURS.stepMinutes}-minute intervals`,
+    );
+  }
+}
+
+export const RESERVATION_DEPOSIT_THRESHOLD_USD = new Prisma.Decimal(50);
+export const RESERVATION_DEPOSIT_RATE = new Prisma.Decimal('0.30');
+
 export function requiredDeposit(total: Prisma.Decimal) {
   if (total.lt(0) || !total.isFinite()) throw new UnprocessableEntityException('Invalid pre-order amount');
-  const amount = total.gt(1250000) ? total.mul('0.30') : new Prisma.Decimal(0);
+  const amount = total.gt(RESERVATION_DEPOSIT_THRESHOLD_USD)
+    ? total.mul(RESERVATION_DEPOSIT_RATE).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)
+    : new Prisma.Decimal(0);
   if (amount.decimalPlaces() > 2 || amount.gt('9999999999.99')) {
     throw new UnprocessableEntityException('Exact deposit cannot be represented');
   }
@@ -83,7 +120,10 @@ function reservationPreOrderDetails(value: Prisma.JsonValue | null) {
 
 @Injectable()
 export class WorkflowsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly mailService?: MailService,
+  ) {}
 
   async getKitchenQueue(user: AuthenticatedUser) {
     this.assertKitchenRole(user);
@@ -222,6 +262,10 @@ export class WorkflowsService {
     });
   }
 
+  getReservationOperatingHours() {
+    return { ...RESERVATION_OPERATING_HOURS };
+  }
+
   async getReservationAvailability(query: ReservationAvailabilityQueryDto) {
     assertNumber(query.partySize, 1, 50);
     const date = reservationInstant(query.reservationTime);
@@ -257,12 +301,13 @@ export class WorkflowsService {
     if (reservationTime.getTime() <= Date.now()) {
       throw new UnprocessableEntityException('Reservation time must be in the future');
     }
+    assertReservationOperatingHours(reservationTime);
     const customer = await this.prisma.user.findUnique({
       where: { id: user.userId },
-      select: { isActive: true, fullName: true, phone: true },
+      select: { isActive: true, fullName: true, phone: true, email: true },
     });
     if (!customer?.isActive) throw new ForbiddenException('Active Customer account is required');
-    return this.prisma.$transaction(async (tx) => {
+    const created = await this.prisma.$transaction(async (tx) => {
       const items = dto.preOrderItems ?? [];
       const ids = items.map(i => i.menuItemId.toLowerCase());
       const menu = ids.length ? await tx.menuItem.findMany({
@@ -288,6 +333,7 @@ export class WorkflowsService {
       });
       assertMoney(total);
       const depositAmount = requiredDeposit(total);
+      const remainingAmount = Prisma.Decimal.max(0, total.minus(depositAmount));
       const reservation = await tx.reservation.create({
         data: {
           customerId: user.userId,
@@ -318,6 +364,9 @@ export class WorkflowsService {
       return {
         ...reservation,
         preOrderTotal: total.toFixed(2),
+        remainingAmount: remainingAmount.toFixed(2),
+        lines,
+        depositAmountFormatted: depositAmount.toFixed(2),
         reservationItems: lines.map(line => ({
           reservationId: reservation.id,
           menuItemId: line.menuItemId,
@@ -327,15 +376,40 @@ export class WorkflowsService {
         })),
       };
     });
+
+    let emailNotification: EmailNotificationResult | undefined;
+    if (this.mailService) {
+      try {
+        emailNotification = await this.mailService.sendReservationConfirmation({
+          recipientEmail: customer.email ?? null,
+          customerName: created.guestName,
+          reservationId: created.id,
+          partySize: created.partySize,
+          reservationTime: created.reservationTime,
+          specialRequest: created.specialRequest,
+          items: created.lines,
+          preOrderTotal: created.preOrderTotal,
+          depositAmount: created.depositAmountFormatted,
+          depositStatus: created.depositStatus,
+        });
+      } catch (error) {
+        emailNotification = {
+          status: 'FAILED',
+          sent: false,
+          recipient: customer.email ?? null,
+          reason: error instanceof Error ? error.message : 'Email delivery failed',
+        };
+      }
+    }
+
+    const { lines: _lines, depositAmountFormatted: _dep, ...response } = created;
+    return emailNotification ? { ...response, emailNotification } : response;
   }
 
   async getReservation(id: string, user: AuthenticatedUser) {
     const where: Prisma.ReservationWhereInput = {
       id,
       ...(user.role === RoleName.CUSTOMER ? { customerId: user.userId } : {}),
-      ...(user.role === RoleName.WAITER ? {
-        table: { waiterAssignments: { some: { waiterId: user.userId, endedAt: null } } },
-      } : {}),
     };
     const row = await this.prisma.reservation.findFirst({
       where,
@@ -382,6 +456,12 @@ export class WorkflowsService {
       return {
         ...row,
         preOrderTotal: details.total,
+        remainingAmount: Prisma.Decimal.max(
+          0,
+          new Prisma.Decimal(details.total).minus(
+            new Prisma.Decimal((row as { depositAmount?: Prisma.Decimal | string | number }).depositAmount ?? 0),
+          ),
+        ).toFixed(2),
         reservationItems: details.lines.map(line => {
           const menuItem = menuById.get(line.menuItemId);
           return {
@@ -407,13 +487,7 @@ export class WorkflowsService {
       where:
         user.role === RoleName.CUSTOMER
           ? { customerId: user.userId }
-          : user.role === RoleName.WAITER
-            ? {
-                table: {
-                  waiterAssignments: { some: { waiterId: user.userId, endedAt: null } },
-                },
-              }
-            : {},
+          : {},
       orderBy: { reservationTime: 'asc' },
       select: {
         id: true,
