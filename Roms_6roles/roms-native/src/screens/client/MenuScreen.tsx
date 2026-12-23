@@ -70,6 +70,11 @@ export default function MenuScreen() {
 
   const addItem = useCartStore((state) => state.addItem)
   const cartItems = useCartStore((state) => state.items)
+  const selectedDineInTable = useCartStore((state) => state.selectedDineInTable)
+  const cartCount = useMemo(
+    () => cartItems.reduce((sum, item) => sum + item.quantity, 0),
+    [cartItems],
+  )
 
   const [selectedCategory, setSelectedCategory] = useState('All')
   const [maxPrice, setMaxPrice] = useState(30)
@@ -322,6 +327,73 @@ export default function MenuScreen() {
               {t('Quay lại đặt bàn', 'Return to reservation')}
             </Text>
           </Pressable>
+        ) : selectedDineInTable ? (
+          <View
+            style={{
+              maxWidth: 1200,
+              width: '100%',
+              alignSelf: 'center',
+              marginTop: 14,
+              marginHorizontal: 16,
+              paddingHorizontal: 16,
+              paddingVertical: 12,
+              backgroundColor: '#171717',
+              borderRadius: 12,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 10,
+            }}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <UtensilsCrossed size={17} color="#F97316" />
+              <Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '800' }}>
+                {t(
+                  `Đang gọi món cho Bàn ${selectedDineInTable.tableNumber}${typeof selectedDineInTable.floor === 'number' ? ` (Tầng ${selectedDineInTable.floor})` : ''}`,
+                  `Ordering for Table ${selectedDineInTable.tableNumber}${typeof selectedDineInTable.floor === 'number' ? ` (Floor ${selectedDineInTable.floor})` : ''}`,
+                )}
+              </Text>
+            </View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Pressable
+                onPress={() => navigation.navigate(ROUTES.CLIENT.ORDER_STATUS, { pickTable: true })}
+                style={{
+                  borderWidth: 1,
+                  borderColor: '#404040',
+                  backgroundColor: '#262626',
+                  paddingHorizontal: 12,
+                  paddingVertical: 7,
+                  borderRadius: 8,
+                }}
+              >
+                <Text style={{ color: '#F5F5F4', fontSize: 12, fontWeight: '700' }}>
+                  {t('Đổi bàn', 'Change table')}
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() =>
+                  navigation.navigate(ROUTES.CLIENT.CART, {
+                    tableId: selectedDineInTable.id,
+                  })
+                }
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 6,
+                  backgroundColor: '#D95D16',
+                  paddingHorizontal: 14,
+                  paddingVertical: 7,
+                  borderRadius: 8,
+                }}
+              >
+                <ShoppingCart size={14} color="#FFFFFF" />
+                <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '800' }}>
+                  {t(`Giỏ hàng & Gửi đơn (${cartCount})`, `Cart & Send Order (${cartCount})`)}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
         ) : null}
 
         <View style={responsiveContentStyle}>

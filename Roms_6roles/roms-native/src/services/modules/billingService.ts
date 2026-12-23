@@ -20,10 +20,13 @@ export interface BillingHistoryItem {
   status: string
   createdAt: string
   updatedAt: string
+  cashier?: { fullName: string } | null
+  promotion?: { code: string; description?: string | null } | null
   payments: BillingPaymentHistory[]
   session?: {
     id: string
     sessionCode?: string
+    status?: string
     table?: {
       tableNumber?: string | number
       name?: string
@@ -106,7 +109,70 @@ async function ensureBillForSession(sessionId: string): Promise<BillingBillDetai
   return (await getBillBySession(sessionId)) ?? createBillForSession(sessionId)
 }
 
+export interface CashierSessionItem {
+  id: string
+  orderId: string
+  orderCode: string
+  orderCreatedAt: string
+  menuItemId: string
+  name: string
+  quantity: number
+  unitPrice: number
+  lineTotal: number
+  notes: string | null
+  itemStatus: string
+}
+
+export interface CashierSessionRecord {
+  sessionId: string
+  sessionCode: string
+  sessionStatus: 'OPEN' | 'PAYING' | 'CLOSED' | 'CANCELLED' | string
+  queueState: 'ACTIVE' | 'PAYMENT_REQUESTED' | 'PAID'
+  startTime: string
+  endTime: string | null
+  customerCount: number
+  customerName: string | null
+  customerPhone: string | null
+  table: {
+    id: string
+    tableNumber: string
+    floor: number
+    capacity: number
+    status: string
+  }
+  mergeGroup: { tableNumbers: string[]; primaryTableNumber: string } | null
+  orders: {
+    id: string
+    orderCode: string
+    status: string
+    totalAmount: number
+    createdAt: string
+    waiterName: string | null
+  }[]
+  items: CashierSessionItem[]
+  itemLineCount: number
+  totalItemCount: number
+  subtotal: number
+  allServed: boolean
+  orderStatus: string | null
+  paymentStatus: 'UNPAID' | 'PARTIALLY_PAID' | 'PENDING_VERIFICATION' | 'PAID'
+  paymentRequested: boolean
+  paymentCallId: string | null
+  paymentRequestedAt: string | null
+  paymentRequestedBy: string | null
+  waiterAcknowledged: boolean
+  waiterAcknowledgedAt: string | null
+  bills: BillingHistoryItem[]
+}
+
 export const billingService = {
+  async getCashierSessions(includeClosed = true): Promise<CashierSessionRecord[]> {
+    const response = await apiClient.get<CashierSessionRecord[]>('/operations/cashier/sessions', {
+      params: includeClosed ? { includeClosed: 'true' } : undefined,
+    })
+    return Array.isArray(response.data) ? response.data : []
+  },
+
   async getHistory(): Promise<BillingHistoryItem[]> {
     const response = await apiClient.get<BillingHistoryItem[]>('/bills')
     return Array.isArray(response.data) ? response.data : []
@@ -174,11 +240,75 @@ export const billingService = {
     return response.data as {
       id: string
       billId: string
+      paymentMethod?: string
+      status: 'SUCCESS' | 'FAILED' | 'PENDING' | string
+      amountPaid?: number | string
+      changeAmount?: number | string
+      transactionCode?: string | null
+      createdAt?: string
+    }
+  },
+
+  async recordDirectPayment(
+    billId: string,
+    payload: {
+      paymentMethod: 'CASH' | 'VNPAY' | 'MOMO'
+      amountPaid: number
+      transactionCode?: string
+      receivingAccount?: string
+    },
+    idempotencyKey: string,
+  ) {
+    const response = await apiClient.post(
+      `/bills/${billId}/payments`,
+      {
+        paymentMethod: payload.paymentMethod,
+        amountPaid: payload.amountPaid,
+        ...(payload.transactionCode ? { transactionCode: payload.transactionCode } : {}),
+        ...(payload.receivingAccount ? { receivingAccount: payload.receivingAccount } : {}),
+      },
+      { headers: { 'Idempotency-Key': idempotencyKey } },
+    )
+    return response.data as {
+      id: string
+      billId: string
+      paymentMethod?: string
+      status: 'SUCCESS' | 'FAILED' | 'PENDING' | string
+      amountPaid?: number | string
+      changeAmount?: number | string
+      transactionCode?: string | null
+      createdAt?: string
+    }
+  },
+
+  async recordBankTransferPayment(
+    billId: string,
+    payload: { amountPaid: number; transactionCode: string; receivingAccount: string },
+  ) {
+    const response = await apiClient.post(`/bills/${billId}/payments`, {
+      paymentMethod: 'BANK_TRANSFER',
+      amountPaid: payload.amountPaid,
+      transactionCode: payload.transactionCode,
+      receivingAccount: payload.receivingAccount,
+    })
+    return response.data as {
+      id: string
+      billId: string
       status: 'SUCCESS' | 'FAILED' | 'PENDING' | string
       amountPaid?: number | string
       changeAmount?: number | string
       transactionCode?: string | null
     }
+  },
+
+  async getBillDetail(billId: string): Promise<BillingBillDetail> {
+    const response = await apiClient.get<BillingBillDetail>(`/bills/${billId}`)
+    return response.data
+  },
+
+  async getSessionBills(sessionId: string): Promise<BillingHistoryItem[]> {
+    const response = await apiClient.get<BillingHistoryItem[]>('/bills', { params: { sessionId } })
+    return Array.isArray(response.data) ? response.data : []
   },
 
   async closeBill(billId: string) {

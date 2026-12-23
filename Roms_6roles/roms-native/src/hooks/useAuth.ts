@@ -1,5 +1,6 @@
 import { useAuthStore } from '@/stores/authStore'
 import type { UserRole } from '@/constants/roles'
+import { disconnectSocket } from '@/lib/socket'
 import { authService } from '@/services/modules/authService'
 
 export function useAuth() {
@@ -38,6 +39,7 @@ export function useAuth() {
       }
     }
 
+    disconnectSocket()
     clearAuth()
   }
 

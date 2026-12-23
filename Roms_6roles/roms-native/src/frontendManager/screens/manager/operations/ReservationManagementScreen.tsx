@@ -2,10 +2,11 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight, Clock3, Search, X } from 'lucide-react-native'
 import type { Locale } from '../../../i18n/translations'
+import { useSocketMultiple } from '@/hooks/useSocket'
 import { reservationService } from '@/services/modules/reservationService'
 import { copy, Panel, ScreenFrame, Stat, styles, Tag } from '../ai/shared'
 
@@ -36,20 +37,74 @@ export function ReservationManagementScreen({ locale }: { locale: Locale }) {
   const [filter, setFilter] = useState<(typeof statuses)[number]>('ALL')
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
+  const [rejectTarget, setRejectTarget] = useState<any | null>(null)
+  const [rejectReason, setRejectReason] = useState('')
+  const [actionError, setActionError] = useState<string | null>(null)
 
   const resQuery = useQuery({
     queryKey: ['manager', 'reservations'],
     queryFn: () => reservationService.getAll(),
   })
 
+  useSocketMultiple([
+    {
+      name: 'reservation:updated',
+      handler: () => {
+        void queryClient.invalidateQueries({ queryKey: ['manager', 'reservations'] })
+      },
+    },
+    {
+      name: 'connect',
+      handler: () => {
+        void queryClient.invalidateQueries({ queryKey: ['manager', 'reservations'] })
+      },
+    },
+  ])
+
   const confirmMutation = useMutation({
     mutationFn: (id: string) => reservationService.confirm(id),
     onSuccess: () => {
+      setActionError(null)
       void queryClient.invalidateQueries({ queryKey: ['manager', 'reservations'] })
+    },
+    onError: (err: any) => {
+      setActionError(String(err?.response?.data?.message || 'Unable to confirm reservation'))
     },
   })
 
-  const reservations = useMemo(() => (Array.isArray(resQuery.data) ? resQuery.data : []), [resQuery.data])
+  const rejectMutation = useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
+      reservationService.reject(id, reason),
+    onSuccess: () => {
+      setRejectTarget(null)
+      setRejectReason('')
+      setActionError(null)
+      void queryClient.invalidateQueries({ queryKey: ['manager', 'reservations'] })
+    },
+    onError: (err: any) => {
+      setActionError(String(err?.response?.data?.message || 'Unable to reject reservation'))
+    },
+  })
+
+  const confirmDepositMutation = useMutation({
+    mutationFn: (id: string) => reservationService.confirmDepositPayment(id),
+    onSuccess: () => {
+      setActionError(null)
+      void queryClient.invalidateQueries({ queryKey: ['manager', 'reservations'] })
+    },
+    onError: (err: any) => {
+      setActionError(String(err?.response?.data?.message || 'Unable to verify deposit payment'))
+    },
+  })
+
+  const reservations = useMemo(() => {
+    const raw = Array.isArray(resQuery.data) ? [...resQuery.data] : []
+    return raw.sort((a: any, b: any) => {
+      const tb = new Date(b?.createdAt ?? b?.reservationTime ?? 0).getTime()
+      const ta = new Date(a?.createdAt ?? a?.reservationTime ?? 0).getTime()
+      return tb - ta
+    })
+  }, [resQuery.data])
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -160,8 +215,20 @@ export function ReservationManagementScreen({ locale }: { locale: Locale }) {
           </View>
         ) : null}
 
+        {actionError ? (
+          <View style={[reservationStyles.lock, { backgroundColor: '#FEF2F2', borderColor: '#FECACA' }]}>
+            <Text style={[reservationStyles.lockText, { color: '#DC2626' }]}>{actionError}</Text>
+          </View>
+        ) : null}
+
         {shown.map((reservation: any) => {
           const current = reservation.status
+          const isRejected = Boolean(reservation.isRejected)
+          const depositAmt = Number(reservation.depositAmount ?? 0)
+          const canVerifyDeposit =
+            current === 'CONFIRMED' && depositAmt > 0 && reservation.depositStatus === 'PENDING'
+          const awaitingVerification =
+            canVerifyDeposit && reservation.paymentInfo?.paymentStatus === 'PENDING_VERIFICATION'
           return (
             <View key={reservation.id} style={reservationStyles.card}>
               <View style={reservationStyles.top}>
@@ -171,7 +238,9 @@ export function ReservationManagementScreen({ locale }: { locale: Locale }) {
                     {reservation.guestPhone} · {reservation.id.slice(0, 8)}
                   </Text>
                 </View>
-                <Tag tone={tone(current) as any}>{label(current)}</Tag>
+                <Tag tone={isRejected ? 'red' as any : tone(current) as any}>
+                  {isRejected ? copy(locale, 'Rejected', 'Bị từ chối') : label(current)}
+                </Tag>
               </View>
 
               <View style={reservationStyles.details}>
@@ -189,21 +258,66 @@ export function ReservationManagementScreen({ locale }: { locale: Locale }) {
                 </Text>
               ) : null}
 
+              {isRejected && reservation.rejectionReason ? (
+                <Text style={[reservationStyles.request, { color: '#DC2626', fontWeight: '700' }]}>
+                  {copy(locale, 'Rejection reason', 'Lý do từ chối')}: {reservation.rejectionReason}
+                </Text>
+              ) : null}
+
               <View style={reservationStyles.actions}>
-                <Tag tone={tone(reservation.depositStatus) as any}>
-                  {copy(locale, 'Deposit', 'Tiền cọc')}: {label(reservation.depositStatus)}
-                </Tag>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <Tag tone={tone(reservation.depositStatus) as any}>
+                    {copy(locale, 'Deposit', 'Tiền cọc')}: {label(reservation.depositStatus)}
+                  </Tag>
+                  {awaitingVerification ? (
+                    <Tag tone="orange">
+                      {copy(locale, 'Transfer notified', 'Khách đã báo chuyển khoản')}
+                    </Tag>
+                  ) : null}
+                </View>
                 {current === 'PENDING' ? (
+                  <View style={{ flexDirection: 'row', gap: 8 }}>
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={rejectMutation.isPending}
+                      onPress={() => {
+                        setRejectTarget(reservation)
+                        setRejectReason('')
+                      }}
+                      style={({ pressed }: { pressed: boolean }) => [
+                        reservationStyles.rejectAction,
+                        { transform: [{ scale: pressed ? 0.98 : 1 }] },
+                      ]}
+                    >
+                      <Text style={reservationStyles.rejectActionText}>
+                        {copy(locale, 'Reject', 'Từ chối')}
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={confirmMutation.isPending}
+                      onPress={() => confirmMutation.mutate(reservation.id)}
+                      style={({ pressed }: { pressed: boolean }) => [
+                        reservationStyles.action,
+                        { transform: [{ scale: pressed ? 0.98 : 1 }] },
+                      ]}
+                    >
+                      <Text style={reservationStyles.actionText}>{copy(locale, 'Approve', 'Phê duyệt')}</Text>
+                    </Pressable>
+                  </View>
+                ) : canVerifyDeposit ? (
                   <Pressable
                     accessibilityRole="button"
-                    disabled={confirmMutation.isPending}
-                    onPress={() => confirmMutation.mutate(reservation.id)}
+                    disabled={confirmDepositMutation.isPending}
+                    onPress={() => confirmDepositMutation.mutate(reservation.id)}
                     style={({ pressed }: { pressed: boolean }) => [
                       reservationStyles.action,
-                      { transform: [{ scale: pressed ? 0.98 : 1 }] },
+                      { backgroundColor: '#171717', transform: [{ scale: pressed ? 0.98 : 1 }] },
                     ]}
                   >
-                    <Text style={reservationStyles.actionText}>{copy(locale, 'Approve', 'Phê duyệt')}</Text>
+                    <Text style={reservationStyles.actionText}>
+                      {copy(locale, 'Confirm Deposit Paid', 'Xác nhận đã thu cọc')}
+                    </Text>
                   </Pressable>
                 ) : null}
               </View>
@@ -241,6 +355,67 @@ export function ReservationManagementScreen({ locale }: { locale: Locale }) {
           </View>
         ) : null}
       </Panel>
+
+      <Modal
+        visible={Boolean(rejectTarget)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setRejectTarget(null)}
+      >
+        <View style={reservationStyles.modalOverlay}>
+          <View style={reservationStyles.modalCard}>
+            <Text style={reservationStyles.modalTitle}>
+              {copy(locale, 'Reject reservation', 'Từ chối yêu cầu đặt bàn')}
+            </Text>
+            <Text style={reservationStyles.modalSub}>
+              {rejectTarget
+                ? `${rejectTarget.guestName} · #${String(rejectTarget.id).slice(0, 8).toUpperCase()}`
+                : ''}
+            </Text>
+            <TextInput
+              style={reservationStyles.modalInput}
+              value={rejectReason}
+              onChangeText={setRejectReason}
+              multiline
+              placeholder={copy(
+                locale,
+                'Enter rejection reason (required)...',
+                'Nhập lý do từ chối (bắt buộc)...',
+              )}
+              placeholderTextColor="#9CA3AF"
+            />
+            <View style={reservationStyles.modalActions}>
+              <Pressable
+                style={reservationStyles.pageBtn}
+                onPress={() => setRejectTarget(null)}
+              >
+                <Text style={reservationStyles.pageBtnText}>
+                  {copy(locale, 'Cancel', 'Đóng')}
+                </Text>
+              </Pressable>
+              <Pressable
+                disabled={!rejectReason.trim() || rejectMutation.isPending}
+                onPress={() => {
+                  if (rejectTarget && rejectReason.trim()) {
+                    rejectMutation.mutate({
+                      id: rejectTarget.id,
+                      reason: rejectReason.trim(),
+                    })
+                  }
+                }}
+                style={[
+                  reservationStyles.rejectConfirmBtn,
+                  (!rejectReason.trim() || rejectMutation.isPending) && { opacity: 0.5 },
+                ]}
+              >
+                <Text style={reservationStyles.actionText}>
+                  {copy(locale, 'Confirm reject', 'Xác nhận từ chối')}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </ScreenFrame>
   )
 }
@@ -261,6 +436,15 @@ const reservationStyles = StyleSheet.create({
   actions: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, justifyContent: 'space-between', marginTop: 10 },
   action: { paddingHorizontal: 10, paddingVertical: 7, backgroundColor: '#FF6B00', borderRadius: 8 },
   actionText: { fontSize: 9, fontWeight: '800', color: '#FFFFFF' },
+  rejectAction: { paddingHorizontal: 10, paddingVertical: 7, backgroundColor: '#FEF2F2', borderColor: '#FECACA', borderWidth: 1, borderRadius: 8 },
+  rejectActionText: { fontSize: 9, fontWeight: '800', color: '#DC2626' },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center', padding: 20 },
+  modalCard: { width: '100%', maxWidth: 420, backgroundColor: '#FFFFFF', borderRadius: 14, padding: 18, gap: 10 },
+  modalTitle: { fontSize: 15, fontWeight: '800', color: '#171717' },
+  modalSub: { fontSize: 12, color: '#6B7280' },
+  modalInput: { minHeight: 84, borderWidth: 1, borderColor: '#E5E7EB', borderRadius: 10, padding: 10, fontSize: 13, color: '#171717', textAlignVertical: 'top' },
+  modalActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 4 },
+  rejectConfirmBtn: { paddingHorizontal: 14, paddingVertical: 8, backgroundColor: '#DC2626', borderRadius: 8 },
   empty: { padding: 20, textAlign: 'center', color: '#858B96', fontSize: 11 },
   paginationRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderColor: '#F0F1F3' },
   pageBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 8, borderWidth: 1, borderColor: '#E5E7EB', backgroundColor: '#FFFFFF' },

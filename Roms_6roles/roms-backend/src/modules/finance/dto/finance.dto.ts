@@ -25,8 +25,8 @@ export class CreateBillDto {
 }
 
 export class CreatePaymentDto {
-  @IsIn(['CASH', 'BANK_TRANSFER'])
-  paymentMethod!: 'CASH' | 'BANK_TRANSFER';
+  @IsIn(['CASH', 'BANK_TRANSFER', 'VNPAY', 'MOMO'])
+  paymentMethod!: 'CASH' | 'BANK_TRANSFER' | 'VNPAY' | 'MOMO';
 
   @Numeric(2)
   @IsNumber({ maxDecimalPlaces: 2 })

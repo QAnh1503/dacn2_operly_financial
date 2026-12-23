@@ -31,6 +31,7 @@ import {
 
 import { reservationService } from '@/services/modules/reservationService'
 import { useAuth } from '@/hooks/useAuth'
+import { useSocketMultiple } from '@/hooks/useSocket'
 import { useClientLocale } from '@/contexts/ClientLocaleContext'
 import { ROUTES } from '@/constants/routes'
 import {
@@ -124,9 +125,34 @@ export default function MyReservationsScreen() {
     },
   })
 
+  useSocketMultiple([
+    {
+      name: 'reservation:updated',
+      handler: () => {
+        void queryClient.invalidateQueries({ queryKey: QUERY_KEY })
+      },
+    },
+    {
+      name: 'connect',
+      handler: () => {
+        void queryClient.invalidateQueries({ queryKey: QUERY_KEY })
+      },
+    },
+  ])
+
   const getStatusStyle = (
     status: string,
+    isRejected?: boolean,
   ): ReservationStatusStyle => {
+    if (isRejected) {
+      return {
+        label: t('Bị từ chối', 'Rejected'),
+        color: '#DC2626',
+        backgroundColor: '#FEF2F2',
+        borderColor: '#FECACA',
+        dotColor: '#DC2626',
+      }
+    }
     switch (status) {
       case 'CONFIRMED':
         return {
@@ -429,7 +455,7 @@ export default function MyReservationsScreen() {
           /* RESERVATION LIST */
           <View style={styles.reservationList}>
             {reservations.map((res) => {
-              const badge = getStatusStyle(res.status)
+              const badge = getStatusStyle(res.status, res.isRejected)
 
               return (
                 <View
@@ -584,6 +610,24 @@ export default function MyReservationsScreen() {
                     </View>
                   ) : null}
 
+                  {res.isRejected ? (
+                    <View
+                      style={{
+                        backgroundColor: '#FEF2F2',
+                        borderColor: '#FECACA',
+                        borderWidth: 1,
+                        borderRadius: 10,
+                        paddingHorizontal: 12,
+                        paddingVertical: 8,
+                      }}
+                    >
+                      <Text style={{ fontSize: 12, fontWeight: '800', color: '#DC2626' }}>
+                        {t('Lý do từ chối: ', 'Rejection reason: ')}
+                        {res.rejectionReason || t('Không thể tiếp nhận đặt bàn.', 'Unable to accommodate.')}
+                      </Text>
+                    </View>
+                  ) : null}
+
                   {Number(res.depositAmount) > 0 ? (
                     <View style={styles.depositInfo}>
                       <Text style={styles.depositInfoText}>
@@ -595,11 +639,19 @@ export default function MyReservationsScreen() {
                               ? (parseValidPrice(res.remainingAmount) ??
                                 calculateReservationRemainingUSD(total, deposit))
                               : null
+                          const depStatusText =
+                            res.depositStatus === 'PAID'
+                              ? t('Đã thanh toán', 'Paid')
+                              : res.paymentInfo?.paymentStatus === 'PENDING_VERIFICATION'
+                                ? t('Chờ xác nhận chuyển khoản', 'Awaiting verification')
+                                : res.status === 'PENDING'
+                                  ? t('Chờ Quản lý duyệt đơn', 'Awaiting Manager approval')
+                                  : t('Chưa thanh toán cọc', 'Deposit unpaid')
                           const parts = [
                             ...(total !== null ? [`${t('Tổng', 'Total')}: ${formatMoney(total)}`] : []),
                             `${t('Tiền cọc', 'Deposit')}: ${formatMoney(deposit)}`,
                             ...(remaining !== null ? [`${t('Còn lại', 'Remaining')}: ${formatMoney(remaining)}`] : []),
-                            `${t('Trạng thái', 'Status')}: ${res.depositStatus}`,
+                            `${t('Trạng thái', 'Status')}: ${depStatusText}`,
                           ]
                           return parts.join(' · ')
                         })()}
@@ -609,21 +661,51 @@ export default function MyReservationsScreen() {
 
                   {/* ACTIONS */}
                   <View style={styles.cardActions}>
-                    <Pressable
-                      style={styles.detailsButton}
-                      onPress={() =>
-                        handleOpenReservation(res)
-                      }
-                    >
-                      <Text style={styles.detailsButtonText}>
-                        {t('Xem chi tiết', 'View details')}
-                      </Text>
+                    {res.status === 'CONFIRMED' &&
+                    Number(res.depositAmount) > 0 &&
+                    res.depositStatus === 'PENDING' ? (
+                      <Pressable
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 6,
+                          backgroundColor: '#D95D16',
+                          paddingHorizontal: 14,
+                          paddingVertical: 10,
+                          borderRadius: 10,
+                        }}
+                        onPress={() =>
+                          navigation.navigate('ReservationPayment', {
+                            reservationId: res.id,
+                          })
+                        }
+                      >
+                        <Text style={{ fontSize: 13, fontWeight: '800', color: '#FFFFFF' }}>
+                          {t('Tiến hành đặt cọc', 'Proceed to Deposit')}
+                        </Text>
 
-                      <ChevronRight
-                        size={15}
-                        color={COLORS.white}
-                      />
-                    </Pressable>
+                        <ChevronRight
+                          size={15}
+                          color={COLORS.white}
+                        />
+                      </Pressable>
+                    ) : (
+                      <Pressable
+                        style={styles.detailsButton}
+                        onPress={() =>
+                          handleOpenReservation(res)
+                        }
+                      >
+                        <Text style={styles.detailsButtonText}>
+                          {t('Xem chi tiết', 'View details')}
+                        </Text>
+
+                        <ChevronRight
+                          size={15}
+                          color={COLORS.white}
+                        />
+                      </Pressable>
+                    )}
 
                     {res.status === 'PENDING' && (
                       <Pressable

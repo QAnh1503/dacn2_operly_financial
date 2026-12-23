@@ -2,8 +2,10 @@ import { Numeric } from '../../numeric.js';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   ArrayUnique,
   IsArray,
+  IsBoolean,
   IsDateString,
   IsEnum,
   IsInt,
@@ -155,6 +157,10 @@ export class CreateCustomerDineInOrderDto {
   tableId!: string;
 
   @IsOptional()
+  @IsUUID()
+  sessionId?: string;
+
+  @IsOptional()
   @Numeric(0)
   @IsInt()
   @Min(1)
@@ -167,6 +173,65 @@ export class CreateCustomerDineInOrderDto {
   @ValidateNested({ each: true })
   @Type(() => OrderItemInputDto)
   items!: OrderItemInputDto[];
+}
+
+export class CustomerWaiterCallDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string;
+}
+
+export class MergeTablesDto {
+  @IsArray()
+  @ArrayMinSize(2)
+  @ArrayMaxSize(30)
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  tableIds!: string[];
+
+  @IsUUID()
+  primaryTableId!: string;
+}
+
+export class SplitOrderItemInputDto {
+  @IsUUID()
+  orderItemId!: string;
+
+  @Numeric(0)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  quantity!: number;
+}
+
+export class SplitOrderItemsDto {
+  @IsUUID()
+  targetTableId!: string;
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(100)
+  @ArrayUnique((item: SplitOrderItemInputDto) => item.orderItemId)
+  @ValidateNested({ each: true })
+  @Type(() => SplitOrderItemInputDto)
+  items!: SplitOrderItemInputDto[];
+}
+
+export class SeatPreOrderReservationDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(30)
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  tableIds!: string[];
+
+  @IsUUID()
+  primaryTableId!: string;
+
+  @IsOptional()
+  @IsBoolean()
+  pushToKitchen?: boolean;
 }
 
 export class OrderListQueryDto {

@@ -106,6 +106,7 @@ export const orderService = {
 
   createCustomerDineInOrder: (payload: {
     tableId: string
+    sessionId?: string
     customerCount?: number
     items: { menuItemId: string; quantity: number; notes?: string }[]
   }) =>
@@ -114,8 +115,22 @@ export const orderService = {
   getCustomerActiveOrders: (tableId?: string) =>
     apiClient.get<any[]>('/customer/orders/active', { params: tableId ? { tableId } : undefined }).then((r) => (Array.isArray(r.data) ? r.data : [])),
 
+  customerCallWaiter: (sessionId: string, note?: string) =>
+    apiClient
+      .post<{ id: string; entityId: string; createdAt: string; cooldownActive?: boolean }>(
+        `/customer/orders/sessions/${sessionId}/waiter-call`,
+        { ...(note?.trim() ? { note: note.trim() } : {}) },
+      )
+      .then((r) => r.data),
+
   customerCallForPayment: (sessionId: string) =>
     apiClient.post<{ id: string; entityId: string; createdAt: string }>(`/customer/orders/sessions/${sessionId}/payment-call`, {}).then((r) => r.data),
+
+  getWaiterAlerts: () =>
+    apiClient.get<any[]>('/operations/waiter-alerts').then((r) => (Array.isArray(r.data) ? r.data : [])),
+
+  acknowledgeWaiterAlert: (alertId: string) =>
+    apiClient.patch(`/operations/waiter-alerts/${alertId}/acknowledge`, {}).then((r) => r.data),
 
   getByTable: (tableId: string): Promise<OrderDetail | null> =>
     orderService.getAll().then((data) => {
@@ -153,8 +168,22 @@ export const orderService = {
       .patch(`/kitchen/order-items/${itemId}/status`, { status, rejectionReason })
       .then((r) => r.data),
 
-  prioritizeItem: (_orderId: string, itemId: string) =>
-    apiClient.post(`/kitchen/order-items/${itemId}/priority`, {}).then((r) => r.data),
+  prioritizeItem: (_orderId: string, itemId: string, toggle?: boolean) =>
+    apiClient.post(`/kitchen/order-items/${itemId}/priority`, toggle ? { toggle: true } : {}).then((r) => r.data),
+
+  cookAllOrderItems: (orderId: string) =>
+    apiClient.post<{ orderId: string; updatedCount: number; updatedItemIds: string[] }>(`/kitchen/orders/${orderId}/cook-all`, {}).then((r) => r.data),
+
+  readyAllOrderItems: (orderId: string) =>
+    apiClient.post<{ orderId: string; updatedCount: number; updatedItemIds: string[] }>(`/kitchen/orders/${orderId}/ready-all`, {}).then((r) => r.data),
+
+  recordKitchenItemWaste: (itemId: string, reason: string, idempotencyKey?: string) =>
+    apiClient
+      .post<{ id: string; alreadyRecorded: boolean; reason: string; movementCount: number; recordedAt: string }>(
+        `/kitchen/order-items/${itemId}/waste`,
+        { reason, ...(idempotencyKey ? { idempotencyKey } : {}) },
+      )
+      .then((r) => r.data),
 
   // Cashier
   getPendingPayment: async () => {

@@ -25,7 +25,6 @@ import {
   formatCustomerUSD,
 } from '@/utils/formatCustomerUSD'
 import { ROUTES } from '@/constants/routes'
-import DemoQrCard from '@/components/client/DemoQrCard'
 
 interface BookingData {
   partySize?: number
@@ -436,32 +435,25 @@ export default function DepositScreen() {
           <>
             <Text style={styles.cardTitle}>
               {t(
-                'Chưa hỗ trợ thanh toán trực tuyến',
-                'Online payment is not yet supported',
+                'Đặt cọc sau khi Quản lý phê duyệt',
+                'Deposit Payment After Manager Approval',
               )}
             </Text>
 
             <View style={styles.divider} />
             <View style={styles.providerWarning}>
-              <AlertCircle size={20} color="#B45309" />
+              <AlertCircle size={20} color="#D95D16" />
               <Text style={styles.providerWarningText}>
                 {t(
-                  'Hệ thống chưa hỗ trợ thanh toán trực tuyến cho khoản cọc 30%. Bạn có thể gửi yêu cầu đặt bàn với trạng thái chưa thanh toán (số tiền cọc được lưu trên backend là ',
-                  'Online payment is not yet supported for the 30% deposit. You can submit your reservation as unpaid (deposit recorded on backend: ',
+                  'Đơn đặt bàn có tổng món trên $50.00 yêu cầu đặt cọc 30% (',
+                  'Pre-orders over $50.00 require a 30% deposit (',
                 )}
                 {formatPrice(depositAmount)}
-                {t(').', ').')}
+                {t(
+                  '). Sau khi gửi yêu cầu, Quản lý sẽ phê duyệt đơn rồi bạn mới tiến hành thanh toán đặt cọc trong mục Đặt bàn của tôi.',
+                  '). Submit your reservation for Manager approval first; deposit payment opens once approved.',
+                )}
               </Text>
-            </View>
-            <View style={styles.demoQrWrapper}>
-              <DemoQrCard
-                kind="PREORDER_DRAFT"
-                referenceCode={`RES-${String(day).padStart(2, '0')}${String(month).padStart(2, '0')}-${timeStr.replace(':', '')}`}
-                totalFormatted={formatPrice(preOrderTotal)}
-                paymentStatus="UNPAID"
-                depositLabel={`${formatPrice(depositAmount)} (30%)`}
-                remainingLabel={formatPrice(remainingAmount)}
-              />
             </View>
             <Pressable
               onPress={handleConfirmReservation}
@@ -483,8 +475,8 @@ export default function DepositScreen() {
               ) : (
                 <Text style={styles.freeConfirmText}>
                   {t(
-                    'Xác nhận đặt bàn (Chưa thanh toán cọc)',
-                    'Submit Reservation (Deposit Pending)',
+                    'Gửi yêu cầu đặt bàn (Chờ Quản lý duyệt)',
+                    'Submit Reservation (Pending Approval)',
                   )}
                 </Text>
               )}
@@ -509,19 +501,10 @@ export default function DepositScreen() {
 
             <Text style={styles.freeDescription}>
               {t(
-                'Đơn đặt bàn của bạn không yêu cầu cọc. Bấm nút dưới đây để gửi yêu cầu đặt bàn đến nhà hàng.',
-                'Your reservation does not require a deposit. Click below to submit your reservation directly to the restaurant.',
+                'Đơn đặt bàn của bạn không yêu cầu cọc ($0.00). Bấm nút dưới đây để gửi yêu cầu đặt bàn tới Quản lý.',
+                'Your reservation requires no deposit ($0.00). Click below to submit your request for approval.',
               )}
             </Text>
-
-            <DemoQrCard
-              kind="PREORDER_DRAFT"
-              referenceCode={`RES-${String(day).padStart(2, '0')}${String(month).padStart(2, '0')}-${timeStr.replace(':', '')}`}
-              totalFormatted={formatPrice(preOrderTotal)}
-              paymentStatus="UNPAID"
-              depositLabel={t('Miễn phí ($0.00)', 'Free ($0.00)')}
-              remainingLabel={formatPrice(remainingAmount)}
-            />
 
             <Pressable
               onPress={handleConfirmReservation}

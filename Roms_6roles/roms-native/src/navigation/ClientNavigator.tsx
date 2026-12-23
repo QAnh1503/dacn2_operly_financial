@@ -11,6 +11,7 @@ import MenuScreen from '@/screens/client/MenuScreen'
 import MyReservationsScreen from '@/screens/client/MyReservationsScreen'
 import ReservationScreen from '@/screens/client/ReservationScreen'
 import ReservationDetailScreen from '@/screens/client/ReservationDetailScreen'
+import ReservationPaymentScreen from '@/screens/client/ReservationPaymentScreen'
 import OrderStatusScreen from '@/screens/client/OrderStatusScreen'
 
 import ClientNavbar from '@/components/client/ClientNavbar'
@@ -80,6 +81,11 @@ export default function ClientNavigator() {
         <Stack.Screen
           name="Deposit"
           component={DepositScreen}
+        />
+
+        <Stack.Screen
+          name="ReservationPayment"
+          component={ReservationPaymentScreen}
         />
 
         <Stack.Screen

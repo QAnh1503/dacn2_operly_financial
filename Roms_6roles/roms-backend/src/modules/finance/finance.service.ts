@@ -5,8 +5,10 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import { assertRefundCapacity, createPendingRefund } from './refund-requests.js';
 import { discountHistory, promotionDiscount } from './bill-adjustments.service.js';
 import { randomUUID } from 'node:crypto';
@@ -46,6 +48,8 @@ const billSelect = {
   status: true,
   createdAt: true,
   updatedAt: true,
+  cashier: { select: { fullName: true } },
+  promotion: { select: { code: true, description: true } },
   session: { select: { sessionCode: true, status: true, table: { select: { tableNumber: true } } } },
   payments: {
     select: {
@@ -182,7 +186,10 @@ async function checkSplit(tx: Prisma.TransactionClient, sessionId: string, child
 
 @Injectable()
 export class FinanceService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly realtime?: RealtimeGateway,
+  ) {}
 
   async createBill(dto: CreateBillDto, actor: AuthenticatedUser) {
     if (actor.role !== RoleName.CASHIER) throw new ForbiddenException('Only Cashiers may create bills');
@@ -251,7 +258,10 @@ export class FinanceService {
         });
         return bill;
       },
-    );
+    ).then((bill) => {
+      this.realtime?.emitBillUpdated({ billId: bill.id, sessionId: dto.sessionId, action: 'CREATED' });
+      return bill;
+    });
   }
 
   async listBills(actor: AuthenticatedUser, sessionId?: string) {
@@ -299,15 +309,21 @@ export class FinanceService {
 
   async recordPayment(billId: string, dto: CreatePaymentDto, actor: AuthenticatedUser, key?: string) {
     if (actor.role !== RoleName.CASHIER) throw new ForbiddenException('Only Cashiers may record payments');
-    if (dto.paymentMethod !== 'CASH' && dto.paymentMethod !== 'BANK_TRANSFER') {
+    if (
+      dto.paymentMethod !== 'CASH' &&
+      dto.paymentMethod !== 'BANK_TRANSFER' &&
+      dto.paymentMethod !== 'VNPAY' &&
+      dto.paymentMethod !== 'MOMO'
+    ) {
       throw new UnprocessableEntityException('Unsupported payment method');
     }
     if (dto.transactionCode != null && typeof dto.transactionCode !== 'string') {
       throw new UnprocessableEntityException('Invalid payment reference');
     }
     const code = dto.transactionCode?.trim() || null;
-    if (dto.paymentMethod === 'BANK_TRANSFER' && !code) {
-      throw new UnprocessableEntityException('Bank transfer requires a transaction reference');
+    const isElectronicDirect = dto.paymentMethod === 'VNPAY' || dto.paymentMethod === 'MOMO';
+    if ((dto.paymentMethod === 'BANK_TRANSFER' || isElectronicDirect) && !code) {
+      throw new UnprocessableEntityException('Electronic payment requires a transaction reference');
     }
     if ((!Number.isFinite(dto.amountPaid) ||
         dto.amountPaid <= 0 || dto.amountPaid > MAX_MONEY || new Prisma.Decimal(dto.amountPaid).decimalPlaces() > 2)) {
@@ -321,15 +337,23 @@ export class FinanceService {
     }
 
     try {
+      let emittedSessionId = billId;
       return await lifecycleTransaction(
         this.prisma,
         async (tx) => {
-          const intent = dto.paymentMethod === 'CASH'
-            ? await writeIntent(tx, key, actor.userId, 'CASH_PAYMENT_RECORDED', [billId.toLowerCase(), dto.amountPaid])
-            : null;
+          const intentAction =
+            dto.paymentMethod === 'CASH'
+              ? 'CASH_PAYMENT_RECORDED'
+              : isElectronicDirect
+                ? `${dto.paymentMethod}_PAYMENT_RECORDED`
+                : null;
+          const intent =
+            intentAction && (dto.paymentMethod === 'CASH' || key)
+              ? await writeIntent(tx, key, actor.userId, intentAction, [billId.toLowerCase(), dto.amountPaid, code ?? ''])
+              : null;
           if (intent?.replayId) {
             const original = await tx.payment.findUniqueOrThrow({
-              where: { id: intent.replayId, billId, cashierId: actor.userId, paymentMethod: 'CASH' },
+              where: { id: intent.replayId, billId, cashierId: actor.userId, paymentMethod: dto.paymentMethod as PaymentMethod },
               select: { id: true, billId: true, paymentMethod: true, amountPaid: true, changeAmount: true,
                 transactionCode: true, status: true, createdAt: true },
             });
@@ -341,6 +365,7 @@ export class FinanceService {
             where: { id: billId },
             select: {
               id: true,
+              sessionId: true,
               session: { select: { status: true } },
               finalAmount: true,
               status: true,
@@ -348,6 +373,7 @@ export class FinanceService {
             },
           });
           if (!bill) throw new NotFoundException('Bill not found');
+          emittedSessionId = bill.sessionId ?? billId;
           if (bill.status === 'VOIDED' || bill.session.status !== 'PAYING') {
             throw new ConflictException('Bill cannot receive payments');
           }
@@ -369,6 +395,11 @@ export class FinanceService {
           if (dto.paymentMethod === 'CASH') {
             const applied = tender.gt(remaining) ? remaining : tender;
             change = tender.minus(applied);
+            paymentStatus = PaymentStatus.SUCCESS;
+          } else if (isElectronicDirect) {
+            if (tender.gt(remaining)) {
+              throw new UnprocessableEntityException('Electronic payment cannot exceed the remaining bill balance');
+            }
             paymentStatus = PaymentStatus.SUCCESS;
           } else if (tender.gt(remaining)) {
             throw new UnprocessableEntityException('Bank transfer cannot exceed the remaining bill balance');
@@ -398,16 +429,42 @@ export class FinanceService {
 
           if (paymentStatus === PaymentStatus.SUCCESS) {
             const totalPaid = paid.plus(tender.minus(change));
+            const nextBillStatus = totalPaid.gte(bill.finalAmount) ? BillStatus.PAID : BillStatus.PARTIALLY_PAID;
             await tx.bill.update({
               where: { id: billId },
-              data: { status: totalPaid.gte(bill.finalAmount) ? BillStatus.PAID : BillStatus.PARTIALLY_PAID },
+              data: { status: nextBillStatus },
             });
+            if (nextBillStatus === BillStatus.PAID && bill.sessionId && tx.order?.updateMany) {
+              const unpaidSiblings = await tx.bill.findMany({
+                where: {
+                  sessionId: bill.sessionId,
+                  status: { in: [BillStatus.UNPAID, BillStatus.PARTIALLY_PAID] },
+                  id: { not: billId },
+                },
+                select: { id: true },
+                take: 1,
+              });
+              if (Array.isArray(unpaidSiblings) && unpaidSiblings.length === 0) {
+                await tx.order.updateMany({
+                  where: {
+                    sessionId: bill.sessionId,
+                    status: { in: [OrderStatus.CREATED, OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS, OrderStatus.SERVED] },
+                  },
+                  data: { status: OrderStatus.COMPLETED },
+                });
+              }
+            }
           }
           await tx.auditLog.create({
             data: {
               userId: actor.userId,
               id: intent?.id,
-              action: dto.paymentMethod === 'CASH' ? 'CASH_PAYMENT_RECORDED' : 'BANK_TRANSFER_SUBMITTED',
+              action:
+                dto.paymentMethod === 'CASH'
+                  ? 'CASH_PAYMENT_RECORDED'
+                  : isElectronicDirect
+                    ? `${dto.paymentMethod}_PAYMENT_RECORDED`
+                    : 'BANK_TRANSFER_SUBMITTED',
               entityName: 'payments',
               entityId: payment.id,
               newValues: {
@@ -415,6 +472,10 @@ export class FinanceService {
                 ...(intent ? { fingerprint: intent.fingerprint } : {}),
                 ...(dto.paymentMethod === 'BANK_TRANSFER' ? {
                   account: digest(dto.receivingAccount!), transaction: digest(code!), currency: 'VND',
+                } : {}),
+                ...(isElectronicDirect ? {
+                  transactionCode: code,
+                  receivingAccount: dto.receivingAccount?.trim() || null,
                 } : {}),
                 paymentMethod: dto.paymentMethod,
                 amountPaid: tender.toString(),
@@ -425,8 +486,15 @@ export class FinanceService {
           });
           return payment;
         },
-        dto.paymentMethod === 'CASH' ? uniqueConflict : undefined,
-      );
+        dto.paymentMethod === 'CASH' || isElectronicDirect ? uniqueConflict : undefined,
+      ).then((payment) => {
+        this.realtime?.emitBillUpdated({
+          billId,
+          sessionId: emittedSessionId,
+          action: 'PAYMENT_RECORDED',
+        });
+        return payment;
+      });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         throw new ConflictException('Transaction reference has already been used');
@@ -437,7 +505,17 @@ export class FinanceService {
 
   async closeBill(billId: string, actor: AuthenticatedUser) {
     if (actor.role !== RoleName.CASHIER) throw new ForbiddenException('Cashier access is required');
-    return lifecycleTransaction(this.prisma, async (tx) => {
+    let releasedTableIds: string[] = [];
+    let notifyPayload: {
+      billId: string;
+      billCode: string;
+      sessionId: string;
+      tableId: string;
+      tableNumber: string;
+      finalAmount: string;
+      customerIds: string[];
+    } | null = null;
+    const outcome = await lifecycleTransaction(this.prisma, async (tx) => {
       const located = await tx.bill.findUnique({
         where: { id: billId }, select: { sessionId: true, session: { select: { tableId: true } } },
       });
@@ -451,11 +529,18 @@ export class FinanceService {
       const bill = await tx.bill.findUnique({
         where: { id: billId },
         select: {
+          billCode: true,
           sessionId: true, status: true, subtotalAmount: true, discountAmount: true, finalAmount: true,
           session: { select: {
-            tableId: true, reservationId: true, status: true, closedById: true, endTime: true, orders: billableOrders,
+            tableId: true, reservationId: true, status: true, closedById: true, endTime: true,
+            reservation: { select: { customerId: true } },
+            orders: {
+              where: billableOrders.where,
+              select: { ...billableOrders.select, customerId: true },
+            },
             bills: { where: { status: { not: BillStatus.VOIDED } }, orderBy: { id: 'asc' }, select: closeFields },
             table: { select: {
+              tableNumber: true,
               status: true,
               diningSessions: { where: { status: { in: [SessionStatus.OPEN, SessionStatus.PAYING] } }, select: { id: true }, take: 2 },
             } },
@@ -515,6 +600,15 @@ export class FinanceService {
       await tx.diningSession.update({
         where: { id: sessionId }, data: { status: SessionStatus.CLOSED, closedById, endTime }, select: { id: true },
       });
+      if (tx.order?.updateMany) {
+        await tx.order.updateMany({
+          where: {
+            sessionId,
+            status: { in: [OrderStatus.CREATED, OrderStatus.CONFIRMED, OrderStatus.IN_PROGRESS, OrderStatus.SERVED] },
+          },
+          data: { status: OrderStatus.COMPLETED },
+        });
+      }
       await tx.table.update({ where: { id: tableId }, data: { status: 'CLEANING' }, select: { id: true } });
       await tx.auditLog.create({ data: {
         userId: closedById, action: 'DINING_SESSION_CLOSED', entityName: 'dining_sessions', entityId: sessionId,
@@ -524,8 +618,109 @@ export class FinanceService {
         userId: closedById, action: 'TABLE_STATUS_CHANGED', entityName: 'tables', entityId: tableId,
         oldValues: { status: session.table.status }, newValues: { status: 'CLEANING', billId, sessionId },
       } });
+      releasedTableIds = [tableId];
+
+      const mergeLogs = await tx.auditLog.findMany({
+        where: { entityName: 'dining_sessions', entityId: sessionId, action: 'TABLES_MERGED' },
+        orderBy: { createdAt: 'desc' },
+        take: 1,
+        select: { newValues: true },
+      });
+      const mergeVal = mergeLogs[0]?.newValues;
+      const mergedIds =
+        mergeVal && typeof mergeVal === 'object' && !Array.isArray(mergeVal) && Array.isArray((mergeVal as Prisma.JsonObject).tableIds)
+          ? ((mergeVal as Prisma.JsonObject).tableIds as unknown[])
+              .filter((x): x is string => typeof x === 'string' && x !== tableId)
+              .sort()
+          : [];
+      for (const extraTableId of mergedIds) {
+        await lockTable(tx, extraTableId);
+        const extra = await tx.table.findUnique({
+          where: { id: extraTableId },
+          select: {
+            status: true,
+            diningSessions: { where: { status: { in: [SessionStatus.OPEN, SessionStatus.PAYING] } }, select: { id: true }, take: 1 },
+          },
+        });
+        if (extra?.status === 'OCCUPIED' && extra.diningSessions.length === 0) {
+          await tx.table.update({ where: { id: extraTableId }, data: { status: 'CLEANING' }, select: { id: true } });
+          await tx.auditLog.create({
+            data: {
+              userId: closedById,
+              action: 'TABLE_STATUS_CHANGED',
+              entityName: 'tables',
+              entityId: extraTableId,
+              oldValues: { status: extra.status },
+              newValues: { status: 'CLEANING', billId, sessionId, mergeGroupReleased: true },
+            },
+          });
+          releasedTableIds.push(extraTableId);
+        }
+      }
+      const customerIds = [
+        ...new Set(
+          [
+            ...session.orders.map((o) => (o as { customerId?: string | null }).customerId ?? null),
+            session.reservation?.customerId ?? null,
+          ].filter((cid): cid is string => Boolean(cid)),
+        ),
+      ];
+      notifyPayload = {
+        billId: result.billId,
+        billCode: bill.billCode ?? billId.slice(0, 8).toUpperCase(),
+        sessionId,
+        tableId,
+        tableNumber: session.table.tableNumber ?? '',
+        finalAmount: activeBills.reduce((s, b) => s.plus(b.finalAmount), new Prisma.Decimal(0)).toFixed(2),
+        customerIds,
+      };
       return { ...result, closedById, endTime };
     });
+
+    if (notifyPayload) {
+      const payload = notifyPayload as {
+        billId: string;
+        billCode: string;
+        sessionId: string;
+        tableId: string;
+        tableNumber: string;
+        finalAmount: string;
+        customerIds: string[];
+      };
+      if (this.prisma.auditLog?.create) {
+        try {
+          await this.prisma.auditLog.create({
+            data: {
+              userId: actor.userId,
+              action: 'CUSTOMER_PAYMENT_NOTIFIED',
+              entityName: 'dining_sessions',
+              entityId: payload.sessionId,
+              newValues: {
+                billId: payload.billId,
+                billCode: payload.billCode,
+                tableId: payload.tableId,
+                tableNumber: payload.tableNumber,
+                finalAmount: payload.finalAmount,
+                customerIds: payload.customerIds,
+              },
+            },
+          });
+        } catch {
+          // Notification log failure must not fail a committed session closure.
+        }
+      }
+      this.realtime?.emitBillPaid(payload);
+      if (releasedTableIds.length > 0) {
+        this.realtime?.emitTableTopologyUpdated({
+          action: 'SPLIT',
+          tableIds: releasedTableIds,
+          primaryTableId: payload.tableId,
+          sessionIds: [payload.sessionId],
+        });
+      }
+    }
+
+    return outcome;
   }
 
   async verifyBankTransfer(id: string, dto: TransferVerificationDto, actor: AuthenticatedUser) {

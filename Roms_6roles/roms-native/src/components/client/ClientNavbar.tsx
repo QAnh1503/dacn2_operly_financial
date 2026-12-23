@@ -1,18 +1,21 @@
 
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import {
   Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
   useWindowDimensions,
 } from 'react-native'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import {
+  Bell,
   ChefHat,
   Search,
   ShoppingBag,
@@ -25,9 +28,13 @@ import {
 } from 'lucide-react-native'
 
 import { useAuth } from '@/hooks/useAuth'
+import { useSocketMultiple } from '@/hooks/useSocket'
+import { reservationService } from '@/services/modules/reservationService'
 import { useCartStore } from '@/stores/cartStore'
+import { useNotificationStore } from '@/stores/notificationStore'
 import { useClientLocale } from '@/contexts/ClientLocaleContext'
 import { ROUTES } from '@/constants/routes'
+import { formatCustomerUSD } from '@/utils/formatCustomerUSD'
 
 interface ClientNavbarProps {
   navigation: any
@@ -66,10 +73,276 @@ export default function ClientNavbar({
   const [isSearchOpen, setIsSearchOpen] = useState(false)
   const [searchTerm, setSearchTerm] = useState('')
 
+  const [isNotifOpen, setIsNotifOpen] = useState(false)
+  const [liveToast, setLiveToast] = useState<{
+    titleVi: string
+    titleEn: string
+    messageVi: string
+    messageEn: string
+    reservationId?: string
+    orderId?: string
+  } | null>(null)
   const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false)
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false)
   const [isLoggingOut, setIsLoggingOut] = useState(false)
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
+
+  const queryClient = useQueryClient()
+  const { notifications: liveNotifications, unreadCount, addNotification, markAllAsRead } =
+    useNotificationStore()
+
+  const notifQuery = useQuery({
+    queryKey: ['customer', 'notifications'],
+    queryFn: reservationService.getMyNotifications,
+    enabled: Boolean(user),
+    refetchInterval: 15000,
+  })
+
+  useSocketMultiple([
+    {
+      name: 'reservation:updated',
+      handler: (payload: any) => {
+        if (payload?.customerId && user?.id && payload.customerId !== user.id) {
+          return
+        }
+        void queryClient.invalidateQueries({ queryKey: ['customer', 'notifications'] })
+        void queryClient.invalidateQueries({ queryKey: ['my-reservations'] })
+        if (payload?.reservationId) {
+          void queryClient.invalidateQueries({ queryKey: ['reservation', payload.reservationId] })
+          void queryClient.invalidateQueries({ queryKey: ['reservation-detail', payload.reservationId] })
+        }
+
+        const code = payload?.reservationId
+          ? `#${String(payload.reservationId).slice(0, 8).toUpperCase()}`
+          : ''
+        if (payload?.rejectionReason) {
+          const titleVi = 'Đặt bàn bị từ chối'
+          const titleEn = 'Reservation Rejected'
+          const messageVi = `Yêu cầu đặt bàn ${code} đã bị từ chối. Lý do: ${payload.rejectionReason}`
+          const messageEn = `Reservation ${code} was rejected. Reason: ${payload.rejectionReason}`
+          addNotification({
+            type: 'RESERVATION_REJECTED',
+            title: t(titleVi, titleEn),
+            message: t(messageVi, messageEn),
+            titleVi,
+            titleEn,
+            messageVi,
+            messageEn,
+            reservationId: payload.reservationId,
+          })
+          setLiveToast({ titleVi, titleEn, messageVi, messageEn, reservationId: payload.reservationId })
+        } else if (payload?.depositStatus === 'PAID') {
+          const titleVi = 'Đặt cọc đã xác nhận'
+          const titleEn = 'Deposit Confirmed'
+          const messageVi = `Tiền đặt cọc cho đặt bàn ${code} đã được xác nhận thành công.`
+          const messageEn = `Deposit payment for reservation ${code} is confirmed.`
+          addNotification({
+            type: 'RESERVATION_PAID',
+            title: t(titleVi, titleEn),
+            message: t(messageVi, messageEn),
+            titleVi,
+            titleEn,
+            messageVi,
+            messageEn,
+            reservationId: payload.reservationId,
+          })
+          setLiveToast({ titleVi, titleEn, messageVi, messageEn, reservationId: payload.reservationId })
+        } else if (payload?.status === 'CONFIRMED') {
+          const timeVi = payload.reservationTime
+            ? new Date(payload.reservationTime).toLocaleString('vi-VN')
+            : ''
+          const timeEn = payload.reservationTime
+            ? new Date(payload.reservationTime).toLocaleString('en-US')
+            : ''
+          const tableVi = payload.tableNumber
+            ? `Bàn ${payload.tableNumber}`
+            : 'Nhà hàng sẽ xếp bàn phù hợp'
+          const tableEn = payload.tableNumber
+            ? `Table ${payload.tableNumber}`
+            : 'Table assignment pending'
+          const preOrderVi = payload.hasPreOrder ? 'Có món đặt trước' : 'Không đặt món trước'
+          const preOrderEn = payload.hasPreOrder ? 'Includes pre-ordered dishes' : 'No pre-order'
+          const depAmt = Number(payload.depositAmount ?? 0)
+          const depositGuideVi =
+            depAmt > 0
+              ? `Vui lòng mở Đặt bàn của tôi -> Tiến hành đặt cọc (${formatCustomerUSD(depAmt)}).`
+              : 'Sẵn sàng đón tiếp bạn tại ROMS.'
+          const depositGuideEn =
+            depAmt > 0
+              ? `Open My Reservations -> Proceed to Deposit (${formatCustomerUSD(depAmt)}).`
+              : 'Ready to welcome you at ROMS.'
+          const titleVi = 'Đặt bàn đã được duyệt'
+          const titleEn = 'Reservation Approved'
+          const messageVi = `${code}${timeVi ? ` (${timeVi})` : ''} · ${tableVi} · ${preOrderVi}. ${depositGuideVi}`
+          const messageEn = `${code}${timeEn ? ` (${timeEn})` : ''} · ${tableEn} · ${preOrderEn}. ${depositGuideEn}`
+          addNotification({
+            type: 'RESERVATION_CONFIRMED',
+            title: t(titleVi, titleEn),
+            message: t(messageVi, messageEn),
+            titleVi,
+            titleEn,
+            messageVi,
+            messageEn,
+            reservationId: payload.reservationId,
+          })
+          setLiveToast({ titleVi, titleEn, messageVi, messageEn, reservationId: payload.reservationId })
+        }
+      },
+    },
+    {
+      name: 'order:ready',
+      handler: (payload: any) => {
+        void queryClient.invalidateQueries({ queryKey: ['customer', 'notifications'] })
+        if (payload?.dishName) {
+          const titleVi = 'Món ăn đã sẵn sàng'
+          const titleEn = 'Dish Ready'
+          const messageVi = `${payload.quantity ?? 1}× ${payload.dishName} đã nấu xong!`
+          const messageEn = `${payload.quantity ?? 1}× ${payload.dishName} is ready!`
+          addNotification({
+            type: 'ORDER_READY',
+            title: t(titleVi, titleEn),
+            message: t(messageVi, messageEn),
+            titleVi,
+            titleEn,
+            messageVi,
+            messageEn,
+            orderId: payload.orderId,
+          })
+        }
+      },
+    },
+    {
+      name: 'bill:paid',
+      handler: (payload: any) => {
+        const customerIds = Array.isArray(payload?.customerIds) ? payload.customerIds : []
+        if (customerIds.length > 0 && user?.id && !customerIds.includes(user.id)) {
+          return
+        }
+        void queryClient.invalidateQueries({ queryKey: ['customer', 'notifications'] })
+        void queryClient.invalidateQueries({ queryKey: ['customer-active-orders'] })
+        void queryClient.invalidateQueries({ queryKey: ['customer-tables'] })
+        const titleVi = 'Thanh toán hóa đơn thành công'
+        const titleEn = 'Payment Confirmed'
+        const tablePartVi = payload?.tableNumber ? `Bàn ${payload.tableNumber}` : 'bàn của bạn'
+        const tablePartEn = payload?.tableNumber ? `Table ${payload.tableNumber}` : 'your table'
+        const amountStr = payload?.finalAmount ? ` (${formatCustomerUSD(Number(payload.finalAmount))})` : ''
+        const billCode = payload?.billCode ? ` ${payload.billCode}` : ''
+        const messageVi = `Hóa đơn${billCode} cho ${tablePartVi}${amountStr} đã được thu ngân xác nhận thanh toán thành công. Cảm ơn quý khách!`
+        const messageEn = `Bill${billCode} for ${tablePartEn}${amountStr} has been confirmed paid by the cashier. Thank you!`
+        addNotification({
+          type: 'BILL_PAID',
+          title: t(titleVi, titleEn),
+          message: t(messageVi, messageEn),
+          titleVi,
+          titleEn,
+          messageVi,
+          messageEn,
+          tableId: payload?.tableId,
+        })
+        setLiveToast({ titleVi, titleEn, messageVi, messageEn })
+      },
+    },
+    {
+      name: 'connect',
+      handler: () => {
+        if (user) {
+          void queryClient.invalidateQueries({ queryKey: ['customer', 'notifications'] })
+        }
+      },
+    },
+  ])
+
+  const mergedNotifications = useMemo(() => {
+    const serverRows = (notifQuery.data ?? [])
+      .filter((row) =>
+        [
+          'RESERVATION_CONFIRMED',
+          'RESERVATION_REJECTED',
+          'RESERVATION_DEPOSIT_CONFIRMED',
+          'WAITER_ALERT_ACKNOWLEDGED',
+          'CUSTOMER_PAYMENT_NOTIFIED',
+        ].includes(row.action),
+      )
+      .map((row) => {
+        const val = (row.newValues ?? {}) as Record<string, unknown>
+        const code = row.entityId ? `#${row.entityId.slice(0, 8).toUpperCase()}` : ''
+        if (row.action === 'RESERVATION_REJECTED') {
+          return {
+            id: `srv-${row.id}`,
+            title: t('Đặt bàn bị từ chối', 'Reservation Rejected'),
+            message: t(
+              `Đặt bàn ${code} bị từ chối. Lý do: ${String(val.reason ?? '')}`,
+              `Reservation ${code} rejected. Reason: ${String(val.reason ?? '')}`,
+            ),
+            createdAt: row.createdAt,
+            reservationId: row.entityId ?? undefined,
+            tone: 'red' as const,
+          }
+        }
+        if (row.action === 'RESERVATION_DEPOSIT_CONFIRMED') {
+          return {
+            id: `srv-${row.id}`,
+            title: t('Đặt cọc đã xác nhận', 'Deposit Confirmed'),
+            message: t(
+              `Đặt bàn ${code} đã xác nhận thanh toán cọc ${val.amount ? formatCustomerUSD(Number(val.amount)) : ''}.`,
+              `Deposit confirmed for ${code}.`,
+            ),
+            createdAt: row.createdAt,
+            reservationId: row.entityId ?? undefined,
+            tone: 'green' as const,
+          }
+        }
+        if (row.action === 'WAITER_ALERT_ACKNOWLEDGED') {
+          return {
+            id: `srv-${row.id}`,
+            title: t('Nhân viên phục vụ đã tiếp nhận', 'Waiter Acknowledged'),
+            message: t('Nhân viên đã tiếp nhận yêu cầu hỗ trợ bàn của bạn.', 'A waiter acknowledged your request.'),
+            createdAt: row.createdAt,
+            tone: 'orange' as const,
+          }
+        }
+        if (row.action === 'CUSTOMER_PAYMENT_NOTIFIED') {
+          const billCode = typeof val.billCode === 'string' ? ` ${val.billCode}` : ''
+          const tableStr = typeof val.tableNumber === 'string' ? val.tableNumber : ''
+          const amountNum = Number(val.finalAmount ?? 0)
+          const amountPart = Number.isFinite(amountNum) && amountNum > 0 ? ` (${formatCustomerUSD(amountNum)})` : ''
+          return {
+            id: `srv-${row.id}`,
+            title: t('Thanh toán hóa đơn thành công', 'Payment Confirmed'),
+            message: t(
+              `Hóa đơn${billCode}${tableStr ? ` tại Bàn ${tableStr}` : ''}${amountPart} đã được thu ngân xác nhận thanh toán thành công.`,
+              `Bill${billCode}${tableStr ? ` for Table ${tableStr}` : ''}${amountPart} was confirmed paid by the cashier.`,
+            ),
+            createdAt: row.createdAt,
+            tone: 'green' as const,
+          }
+        }
+        const depAmt = Number(val.depositAmount ?? 0)
+        const timeStr =
+          typeof val.reservationTime === 'string'
+            ? new Date(val.reservationTime).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-US')
+            : ''
+        return {
+          id: `srv-${row.id}`,
+          title: t('Đặt bàn đã được xác nhận', 'Reservation Confirmed'),
+          message: `${code}${timeStr ? ` (${timeStr})` : ''}${depAmt > 0 ? t(` · Cần đặt cọc ${formatCustomerUSD(depAmt)}`, ` · Deposit ${formatCustomerUSD(depAmt)} required`) : ''}`,
+          createdAt: row.createdAt,
+          reservationId: row.entityId ?? undefined,
+          tone: 'green' as const,
+        }
+      })
+
+    const liveMapped = liveNotifications.map((n) => ({
+      id: n.id,
+      title: locale === 'vi' ? (n.titleVi ?? n.title) : (n.titleEn ?? n.title),
+      message: locale === 'vi' ? (n.messageVi ?? n.message) : (n.messageEn ?? n.message),
+      createdAt: n.timestamp instanceof Date ? n.timestamp.toISOString() : String(n.timestamp),
+      reservationId: n.reservationId,
+      tone: (n.type === 'RESERVATION_REJECTED' ? 'red' : n.type === 'RESERVATION_CONFIRMED' || n.type === 'RESERVATION_PAID' || n.type === 'BILL_PAID' ? 'green' : 'orange') as 'red' | 'green' | 'orange',
+    }))
+
+    return [...liveMapped, ...serverRows].slice(0, 20)
+  }, [liveNotifications, locale, notifQuery.data, t])
 
   const isMobile = width < 768
   const isCompact = width < 900
@@ -300,6 +573,33 @@ export default function ClientNavbar({
               </Text>
             </Pressable>
 
+            {/* NOTIFICATIONS */}
+            {user && (
+              <Pressable
+                style={[
+                  styles.iconButton,
+                  isMobile && styles.mobileIconButton,
+                ]}
+                onPress={() => {
+                  setIsNotifOpen(true)
+                  markAllAsRead()
+                }}
+                accessibilityLabel={t('Thông báo', 'Notifications')}
+              >
+                <Bell
+                  size={isMobile ? 20 : 22}
+                  color={COLORS.dark}
+                />
+                {unreadCount > 0 && (
+                  <View style={styles.cartBadge}>
+                    <Text style={styles.cartBadgeText}>
+                      {unreadCount > 99 ? '99+' : unreadCount}
+                    </Text>
+                  </View>
+                )}
+              </Pressable>
+            )}
+
             {/* CART */}
             <Pressable
               style={[
@@ -445,6 +745,113 @@ export default function ClientNavbar({
           </View>
         )}
       </View>
+
+      {liveToast && (
+        <View
+          style={{
+            backgroundColor: '#171717',
+            borderBottomWidth: 1,
+            borderBottomColor: '#D95D16',
+            paddingHorizontal: 16,
+            paddingVertical: 10,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+          }}
+        >
+          <Pressable
+            style={{ flex: 1 }}
+            onPress={() => {
+              const resId = liveToast.reservationId
+              setLiveToast(null)
+              if (resId) navigate('MyReservations')
+            }}
+          >
+            <Text style={{ color: '#F97316', fontSize: 12, fontWeight: '800' }}>
+              {t(liveToast.titleVi, liveToast.titleEn)}
+            </Text>
+            <Text style={{ color: '#FFFFFF', fontSize: 12, marginTop: 2 }}>
+              {t(liveToast.messageVi, liveToast.messageEn)}
+            </Text>
+          </Pressable>
+          <Pressable onPress={() => setLiveToast(null)}>
+            <X size={16} color="#D4D4D4" />
+          </Pressable>
+        </View>
+      )}
+
+      {/* NOTIFICATIONS MODAL */}
+      <Modal
+        visible={isNotifOpen}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setIsNotifOpen(false)}
+      >
+        <View style={styles.accountModalRoot}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setIsNotifOpen(false)}
+          />
+          <View
+            style={[
+              styles.accountMenu,
+              {
+                top: isMobile ? safeTop + 78 : 94,
+                right: isCompact ? 12 : 40,
+                width: Math.min(340, width - 24),
+                maxHeight: 420,
+              },
+            ]}
+          >
+            <View style={[styles.accountInfo, { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }]}>
+              <Text style={styles.accountName}>{t('Thông báo của bạn', 'Notifications')}</Text>
+              <Pressable onPress={() => setIsNotifOpen(false)}>
+                <X size={17} color={COLORS.muted} />
+              </Pressable>
+            </View>
+            <ScrollView style={{ maxHeight: 340 }}>
+              {mergedNotifications.length === 0 ? (
+                <Text style={{ padding: 16, fontSize: 12, color: COLORS.muted, textAlign: 'center' }}>
+                  {t('Chưa có thông báo mới.', 'No notifications yet.')}
+                </Text>
+              ) : (
+                mergedNotifications.map((item) => (
+                  <Pressable
+                    key={item.id}
+                    style={{
+                      paddingHorizontal: 14,
+                      paddingVertical: 10,
+                      borderBottomWidth: 1,
+                      borderBottomColor: '#F5F5F4',
+                      gap: 3,
+                    }}
+                    onPress={() => {
+                      setIsNotifOpen(false)
+                      if (item.reservationId) navigate('MyReservations')
+                    }}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontWeight: '800',
+                        color: item.tone === 'red' ? '#DC2626' : item.tone === 'green' ? '#047857' : '#D95D16',
+                      }}
+                    >
+                      {item.title}
+                    </Text>
+                    <Text style={{ fontSize: 12, color: COLORS.dark, lineHeight: 17 }}>{item.message}</Text>
+                    <Text style={{ fontSize: 10, color: COLORS.muted }}>
+                      {new Date(item.createdAt).toLocaleString(locale === 'vi' ? 'vi-VN' : 'en-US')}
+                    </Text>
+                  </Pressable>
+                ))
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
 
       {/* ACCOUNT DROPDOWN */}
       <Modal

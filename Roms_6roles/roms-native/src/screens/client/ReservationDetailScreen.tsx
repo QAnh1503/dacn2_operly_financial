@@ -11,7 +11,7 @@ import {
   useWindowDimensions,
 } from 'react-native'
 import { useNavigation, useRoute } from '@react-navigation/native'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   CheckCircle2,
   Clock,
@@ -19,13 +19,15 @@ import {
   Calendar,
   Phone,
   Utensils,
-  RotateCw,
+  QrCode,
   AlertCircle,
   MapPin,
   Mail,
 } from 'lucide-react-native'
 
 import { useClientLocale } from '@/contexts/ClientLocaleContext'
+import { useSocketMultiple } from '@/hooks/useSocket'
+import QrMatrixSvg from '@/components/common/QrMatrixSvg'
 import { reservationService } from '@/services/modules/reservationService'
 import { ROUTES } from '@/constants/routes'
 import {
@@ -33,7 +35,6 @@ import {
   formatCustomerUSD,
   parseValidPrice,
 } from '@/utils/formatCustomerUSD'
-import DemoQrCard from '@/components/client/DemoQrCard'
 import type { EmailNotificationStatus } from '@/types/reservation.types'
 
 interface ReservationDetailRouteParams {
@@ -123,17 +124,47 @@ export default function ReservationDetailScreen() {
   const reservationId = params.reservationId || params.id || ''
   const emailNotification = params.emailNotification
 
+  const queryClient = useQueryClient()
+
   const {
     data: reservation,
     isLoading,
     isError,
-    refetch,
-    isFetching,
   } = useQuery({
     queryKey: ['reservation', reservationId],
     queryFn: () => reservationService.getById(reservationId),
     enabled: Boolean(reservationId),
     refetchInterval: 10000,
+  })
+
+  useSocketMultiple([
+    {
+      name: 'reservation:updated',
+      handler: (payload: any) => {
+        if (!payload?.reservationId || payload.reservationId === reservationId) {
+          void queryClient.invalidateQueries({ queryKey: ['reservation', reservationId] })
+          void queryClient.invalidateQueries({ queryKey: ['reservation-deposit-payment', reservationId] })
+        }
+      },
+    },
+    {
+      name: 'connect',
+      handler: () => {
+        void queryClient.invalidateQueries({ queryKey: ['reservation', reservationId] })
+        void queryClient.invalidateQueries({ queryKey: ['reservation-deposit-payment', reservationId] })
+      },
+    },
+  ])
+
+  const depositPaymentQuery = useQuery({
+    queryKey: ['reservation-deposit-payment', reservationId],
+    queryFn: () => reservationService.initiateDepositPayment(reservationId),
+    enabled:
+      Boolean(reservationId) &&
+      reservation?.status === 'CONFIRMED' &&
+      reservation?.depositStatus === 'PENDING' &&
+      Number(reservation?.depositAmount ?? 0) > 0,
+    retry: 1,
   })
 
   const handleGoHome = () => {
@@ -142,10 +173,6 @@ export default function ReservationDetailScreen() {
 
   const handleGoMenu = () => {
     navigation.navigate(ROUTES.CLIENT.MENU)
-  }
-
-  const handleRefresh = () => {
-    void refetch()
   }
 
   if (isLoading) {
@@ -200,7 +227,6 @@ export default function ReservationDetailScreen() {
   const StatusIcon = status.icon
 
   const reservationItems = reservation.reservationItems ?? []
-  const shortCode = String(reservation.id).slice(0, 8).toUpperCase()
   const computedPreOrderTotal = reservationItems.reduce((sum: number, item: any) => {
     const unit = parseValidPrice(item.unitPrice) ?? 0
     return sum + unit * Number(item.quantity ?? 0)
@@ -211,20 +237,28 @@ export default function ReservationDetailScreen() {
   const remainingAmountNum =
     parseValidPrice(reservation.remainingAmount) ??
     calculateReservationRemainingUSD(resolvedTotal, depositAmountNum)
-  const qrPaymentStatus =
-    reservation.depositStatus === 'PAID'
-      ? 'PAID'
-      : reservation.depositStatus === 'REFUNDED'
-        ? 'REFUNDED'
-        : 'UNPAID'
+  const isRejected = Boolean(reservation.isRejected)
+  const needsDepositPayment =
+    reservation.status === 'CONFIRMED' &&
+    depositAmountNum > 0 &&
+    reservation.depositStatus === 'PENDING'
+  const isPendingVerification =
+    needsDepositPayment && reservation.paymentInfo?.paymentStatus === 'PENDING_VERIFICATION'
+
   const paymentStatusLabel =
-    reservation.depositStatus === 'PAID'
-      ? t('Đã thanh toán (Xác nhận hệ thống)', 'Paid (Verified by backend)')
-      : reservation.depositStatus === 'REFUNDED'
-        ? t('Đã hoàn tiền', 'Refunded')
-        : depositAmountNum > 0
-          ? t('Chưa thanh toán • Chưa hỗ trợ thanh toán trực tuyến', 'Unpaid • Online payment not supported')
-          : t('Chưa thanh toán hóa đơn (Không yêu cầu cọc trước)', 'Unpaid (No deposit required)')
+    isRejected || reservation.status === 'CANCELLED'
+      ? t('Đơn đặt bàn đã bị từ chối / hủy', 'Reservation rejected / cancelled')
+      : reservation.depositStatus === 'PAID'
+        ? t('Đã thanh toán', 'Paid')
+        : reservation.depositStatus === 'REFUNDED'
+          ? t('Đã hoàn tiền', 'Refunded')
+          : depositAmountNum <= 0
+            ? t('Không yêu cầu đặt cọc trước', 'No deposit required')
+            : reservation.status === 'PENDING'
+              ? t('Chưa thanh toán • Đang chờ Quản lý phê duyệt', 'Unpaid • Awaiting Manager approval')
+              : isPendingVerification
+                ? t('Đã báo chuyển khoản • Chờ Quản lý xác nhận', 'Transfer submitted • Awaiting verification')
+                : t('Đã duyệt • Chờ thanh toán đặt cọc', 'Approved • Ready for deposit payment')
 
   return (
     <ScrollView
@@ -444,7 +478,13 @@ export default function ReservationDetailScreen() {
                 {t('Tiền cọc:', 'Deposit:')}
               </Text>
               <Text style={styles.depositValue}>
-                {formatMoney(reservation.depositAmount)} ({reservation.depositStatus})
+                {formatMoney(reservation.depositAmount)} (
+                {reservation.depositStatus === 'PAID'
+                  ? t('Đã thanh toán', 'Paid')
+                  : reservation.depositStatus === 'REFUNDED'
+                    ? t('Đã hoàn tiền', 'Refunded')
+                    : t('Chưa thanh toán', 'Pending')}
+                )
               </Text>
             </View>
           )}
@@ -534,7 +574,7 @@ export default function ReservationDetailScreen() {
               <Text
                 style={[
                   styles.receiptStatusValue,
-                  qrPaymentStatus === 'PAID'
+                  reservation.depositStatus === 'PAID'
                     ? styles.receiptStatusPaid
                     : styles.receiptStatusUnpaid,
                 ]}
@@ -544,43 +584,128 @@ export default function ReservationDetailScreen() {
             </View>
           </View>
 
-          <DemoQrCard
-            kind="RESERVATION"
-            referenceCode={shortCode}
-            totalFormatted={formatMoney(resolvedTotal)}
-            paymentStatus={qrPaymentStatus}
-            depositLabel={formatMoney(depositAmountNum)}
-            remainingLabel={formatMoney(remainingAmountNum)}
-            subtitle={t(
-              'Xuất trình mã tham chiếu này khi tới nhà hàng hoặc đối chiếu đơn đặt trước.',
-              'Present this reference code on arrival or for pre-order reference.',
-            )}
-          />
+          {isRejected ? (
+            <View style={{ backgroundColor: '#FEF2F2', borderColor: '#FECACA', borderWidth: 1, borderRadius: 12, padding: 14, gap: 4 }}>
+              <Text style={{ fontSize: 13, fontWeight: '800', color: '#DC2626' }}>
+                {t('Đơn đặt bàn đã bị từ chối', 'Reservation rejected')}
+              </Text>
+              <Text style={{ fontSize: 13, color: '#7F1D1D', lineHeight: 18 }}>
+                {t('Lý do: ', 'Reason: ')}
+                {reservation.rejectionReason || t('Không đủ điều kiện tiếp nhận.', 'Unable to accommodate request.')}
+              </Text>
+            </View>
+          ) : reservation.status === 'PENDING' ? (
+            <View style={{ backgroundColor: '#FFF7ED', borderColor: '#FED7AA', borderWidth: 1, borderRadius: 12, padding: 14, gap: 4 }}>
+              <Text style={{ fontSize: 13, fontWeight: '800', color: '#D95D16' }}>
+                {t('Đang chờ Quản lý phê duyệt', 'Awaiting Manager approval')}
+              </Text>
+              <Text style={{ fontSize: 13, color: '#44403C', lineHeight: 18 }}>
+                {t(
+                  'Yêu cầu đặt bàn của bạn đang ở trạng thái chờ duyệt. Trạng thái sẽ tự động cập nhật ngay khi Quản lý xác nhận.',
+                  'Your reservation is pending approval. Status updates automatically once confirmed by Manager.',
+                )}
+              </Text>
+            </View>
+          ) : needsDepositPayment ? (
+            <View
+              style={{
+                backgroundColor: '#FFF7ED',
+                borderColor: '#FED7AA',
+                borderWidth: 1,
+                borderRadius: 14,
+                padding: 16,
+                gap: 12,
+              }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <QrCode size={18} color="#D95D16" />
+                <Text style={{ fontSize: 14, fontWeight: '800', color: '#171717', flex: 1 }}>
+                  {t(
+                    `Mã QR thanh toán đặt cọc 30% (${formatMoney(depositAmountNum)})`,
+                    `30% Deposit Payment QR (${formatMoney(depositAmountNum)})`,
+                  )}
+                </Text>
+              </View>
+
+              {(() => {
+                const inlineQrPayload =
+                  depositPaymentQuery.data?.qrPayload ??
+                  reservation.paymentInfo?.qrPayload ??
+                  ''
+                const inlineRef =
+                  depositPaymentQuery.data?.paymentReference ??
+                  reservation.paymentInfo?.paymentReference ??
+                  ''
+                if (depositPaymentQuery.isLoading && !inlineQrPayload) {
+                  return (
+                    <View style={{ alignItems: 'center', paddingVertical: 14, gap: 6 }}>
+                      <ActivityIndicator size="small" color="#D95D16" />
+                      <Text style={{ fontSize: 12, color: '#57534E' }}>
+                        {t('Đang tải mã QR đặt cọc...', 'Loading deposit QR...')}
+                      </Text>
+                    </View>
+                  )
+                }
+                if (!inlineQrPayload) {
+                  return (
+                    <Text style={{ fontSize: 12, color: '#57534E' }}>
+                      {t(
+                        'Nhấn nút bên dưới để mở hóa đơn và khởi tạo mã QR đặt cọc.',
+                        'Tap below to open the deposit bill and generate payment QR.',
+                      )}
+                    </Text>
+                  )
+                }
+                return (
+                  <View style={{ alignItems: 'center', gap: 8 }}>
+                    <View
+                      style={{
+                        backgroundColor: '#FFFFFF',
+                        padding: 12,
+                        borderRadius: 12,
+                        borderWidth: 1,
+                        borderColor: '#E5E7E8',
+                      }}
+                    >
+                      <QrMatrixSvg value={inlineQrPayload} size={180} color="#171717" />
+                    </View>
+                    {inlineRef ? (
+                      <Text style={{ fontSize: 12, fontWeight: '700', color: '#D95D16' }}>
+                        {t('Mã tham chiếu:', 'Reference:')} {inlineRef}
+                      </Text>
+                    ) : null}
+                  </View>
+                )
+              })()}
+
+              <Pressable
+                onPress={() => navigation.navigate('ReservationPayment', { reservationId: reservation.id })}
+                style={({ pressed }) => [
+                  {
+                    backgroundColor: '#D95D16',
+                    borderRadius: 12,
+                    paddingVertical: 14,
+                    paddingHorizontal: 16,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 8,
+                  },
+                  pressed && styles.pressed,
+                ]}
+              >
+                <QrCode size={18} color="#FFFFFF" />
+                <Text style={{ fontSize: 14, fontWeight: '800', color: '#FFFFFF' }}>
+                  {isPendingVerification
+                    ? t('Xem QR & Trạng thái xác nhận cọc', 'View Payment QR & Verification Status')
+                    : t('Tiến hành thanh toán đặt cọc', 'Proceed to Deposit Payment')}
+                </Text>
+              </Pressable>
+            </View>
+          ) : null}
         </View>
 
         <View style={styles.actions}>
-          <Pressable
-            onPress={handleRefresh}
-            disabled={isFetching}
-            style={({ pressed }) => [
-              styles.refreshButton,
-              isFetching && styles.disabledButton,
-              pressed && styles.pressed,
-            ]}
-          >
-            {isFetching ? (
-              <ActivityIndicator size="small" color="#57534E" />
-            ) : (
-              <RotateCw size={16} color="#57534E" />
-            )}
-
-            <Text style={styles.refreshButtonText}>
-              {isFetching
-                ? t('Đang cập nhật...', 'Refreshing...')
-                : t('Làm mới trạng thái', 'Refresh Status')}
-            </Text>
-          </Pressable>
-
           <Pressable
             onPress={handleGoMenu}
             style={({ pressed }) => [

@@ -3,20 +3,20 @@
 
 import { useMemo, useState } from 'react'
 import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ViewStyle } from 'react-native'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight, Search, UserCheck, UserRound, X } from 'lucide-react-native'
 import type { Locale } from '../../../i18n/translations'
+import { useSocketMultiple } from '@/hooks/useSocket'
 import { orderService } from '@/services/modules/orderService'
 import { copy, Panel, ScreenFrame, Stat, styles, Tag } from '../ai/shared'
 
-type OrderStatus = 'CREATED' | 'CONFIRMED' | 'IN_PROGRESS' | 'SERVED' | 'COMPLETED' | 'CANCELLED'
+type OrderStatus = 'CREATED' | 'IN_PROGRESS' | 'SERVED' | 'COMPLETED' | 'CANCELLED'
 
 const PAGE_SIZE = 10
-const statuses: (OrderStatus | 'ALL')[] = ['ALL', 'CREATED', 'CONFIRMED', 'IN_PROGRESS', 'SERVED', 'COMPLETED', 'CANCELLED']
+const statuses: (OrderStatus | 'ALL')[] = ['ALL', 'CREATED', 'IN_PROGRESS', 'SERVED', 'COMPLETED', 'CANCELLED']
 const viStatus: Record<string, string> = {
   ALL: 'Tất cả',
   CREATED: 'Mới tạo',
-  CONFIRMED: 'Đã xác nhận',
   IN_PROGRESS: 'Đang thực hiện',
   SERVED: 'Đã phục vụ',
   COMPLETED: 'Hoàn tất',
@@ -55,11 +55,36 @@ const getWaiterName = (order: any): string | null =>
   order?.session?.table?.waiterAssignments?.[0]?.waiter?.fullName ??
   null
 
+const getCustomerName = (order: any): { name: string | null; phone?: string | null } => {
+  if (order?.customer?.fullName) {
+    return { name: order.customer.fullName, phone: order.customer.phone ?? null }
+  }
+  if (order?.session?.reservation?.guestName) {
+    return { name: order.session.reservation.guestName, phone: order.session.reservation.guestPhone ?? null }
+  }
+  return { name: null, phone: null }
+}
+
 export function OrderManagementScreen({ locale }: { locale: Locale }) {
+  const queryClient = useQueryClient()
   const [filter, setFilter] = useState<(typeof statuses)[number]>('ALL')
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
   const [selectedId, setSelectedId] = useState<string | null>(null)
+
+  const invalidateOrders = () => {
+    void queryClient.invalidateQueries({ queryKey: ['manager', 'orders'] })
+    void queryClient.invalidateQueries({ queryKey: ['manager', 'order-detail'] })
+  }
+
+  useSocketMultiple([
+    { name: 'order:new', handler: invalidateOrders },
+    { name: 'order:item-updated', handler: invalidateOrders },
+    { name: 'order:ready', handler: invalidateOrders },
+    { name: 'order:served', handler: invalidateOrders },
+    { name: 'bill:updated', handler: invalidateOrders },
+    { name: 'bill:paid', handler: invalidateOrders },
+  ])
 
   const ordersQuery = useQuery({
     queryKey: ['manager', 'orders', filter, search, page],
@@ -70,9 +95,20 @@ export function OrderManagementScreen({ locale }: { locale: Locale }) {
         ...(filter !== 'ALL' ? { status: filter } : {}),
         ...(search.trim() ? { search: search.trim() } : {}),
       }),
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchInterval: 8_000,
   })
 
-  const orders = useMemo(() => ordersQuery.data?.data ?? [], [ordersQuery.data])
+  const orders = useMemo(() => {
+    const raw = Array.isArray(ordersQuery.data?.data) ? [...ordersQuery.data.data] : []
+    const scoped = filter === 'ALL' ? raw : raw.filter((o: any) => o?.status === filter)
+    return scoped.sort((a: any, b: any) => {
+      const tb = new Date(b?.createdAt ?? 0).getTime()
+      const ta = new Date(a?.createdAt ?? 0).getTime()
+      return tb - ta
+    })
+  }, [filter, ordersQuery.data])
   const pagination = ordersQuery.data?.pagination ?? { page: 1, pageSize: PAGE_SIZE, total: 0, pageCount: 1 }
 
   const detailQuery = useQuery({
@@ -176,7 +212,8 @@ export function OrderManagementScreen({ locale }: { locale: Locale }) {
         {orders.map((order: any) => {
           const tableLabel = order.session?.table?.tableNumber ? `Table ${order.session.table.tableNumber}` : 'Table --'
           const sessionCode = order.session?.sessionCode ?? '--'
-          const customerName = order.customer?.fullName
+          const customer = getCustomerName(order)
+          const customerDisplay = customer.name ?? copy(locale, 'Walk-in guest', 'Khách tại bàn')
           const waiterName = getWaiterName(order)
 
           return (
@@ -202,14 +239,12 @@ export function OrderManagementScreen({ locale }: { locale: Locale }) {
                   {tableLabel} · {sessionCode}
                 </Text>
                 <View style={orderStyles.peopleRow}>
-                  {customerName ? (
-                    <View style={orderStyles.personPill}>
-                      <UserRound size={11} color="#EA580C" />
-                      <Text style={orderStyles.personText}>
-                        {copy(locale, 'Customer', 'Khách')}: {customerName}
-                      </Text>
-                    </View>
-                  ) : null}
+                  <View style={orderStyles.personPill}>
+                    <UserRound size={11} color="#EA580C" />
+                    <Text style={orderStyles.personText}>
+                      {copy(locale, 'Customer', 'Khách')}: {customerDisplay}
+                    </Text>
+                  </View>
                   {waiterName ? (
                     <View style={orderStyles.personPill}>
                       <UserCheck size={11} color="#15803D" />
@@ -290,11 +325,15 @@ export function OrderManagementScreen({ locale }: { locale: Locale }) {
                 <Text style={orderStyles.description}>
                   {selected.session?.sessionCode ?? '--'} · {selected.session?.customerCount ?? 2} {copy(locale, 'guests', 'khách')}
                 </Text>
-                {selected.customer?.fullName ? (
-                  <Text style={orderStyles.meta}>
-                    {copy(locale, 'Customer', 'Khách hàng')}: {selected.customer.fullName} {selected.customer.phone ? `(${selected.customer.phone})` : ''}
-                  </Text>
-                ) : null}
+                {(() => {
+                  const selectedCust = getCustomerName(selected)
+                  return (
+                    <Text style={orderStyles.meta}>
+                      {copy(locale, 'Customer', 'Khách hàng')}: {selectedCust.name ?? copy(locale, 'Walk-in guest', 'Khách tại bàn')}
+                      {selectedCust.phone ? ` (${selectedCust.phone})` : ''}
+                    </Text>
+                  )
+                })()}
                 {getWaiterName(selected) ? (
                   <Text style={orderStyles.meta}>
                     {copy(locale, 'Waiter', 'Nhân viên phục vụ')}: {getWaiterName(selected)}

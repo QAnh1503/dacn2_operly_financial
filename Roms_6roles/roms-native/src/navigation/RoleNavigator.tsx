@@ -13,6 +13,7 @@ import WaiterFloorScreen from '@/screens/waiter/WaiterFloorScreen'
 
 // Customer
 import ReservationDetailScreen from '@/screens/client/ReservationDetailScreen'
+import ReservationPaymentScreen from '@/screens/client/ReservationPaymentScreen'
 import HomeScreen from '@/screens/client/HomeScreen'
 import MenuScreen from '@/screens/client/MenuScreen'
 import MyReservationsScreen from '@/screens/client/MyReservationsScreen'
@@ -135,6 +136,11 @@ export default function RoleNavigator({ role }: Props) {
           <Stack.Screen
             name="ReservationDetail"
             component={ReservationDetailScreen}
+          />
+
+          <Stack.Screen
+            name="ReservationPayment"
+            component={ReservationPaymentScreen}
           />
 
           <Stack.Screen

@@ -11,24 +11,27 @@ import { AttendanceModule } from './modules/attendance/attendance.module.js';
 import { AdminModule } from './modules/admin/admin.module.js';
 import { MailModule } from './modules/mail/mail.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { RealtimeModule } from './modules/realtime/realtime.module.js';
 import { AiModule } from './modules/ai/ai.module.js';
 
 
 
 @Module({
-imports: [
-  PrismaModule,
-  MailModule,
-  AuthModule,
-  AnalyticsModule,
-  CatalogModule,
-  OperationsModule,
-  WorkflowsModule,
-  InventoryModule,
-  FinanceModule,
-  AttendanceModule,
-  AdminModule,
-  AiModule,
-],
+  imports: [
+    PrismaModule,
+    MailModule,
+    AuthModule,
+    RealtimeModule,
+    AnalyticsModule,
+    CatalogModule,
+    OperationsModule,
+    WorkflowsModule,
+    InventoryModule,
+    FinanceModule,
+    AttendanceModule,
+    AdminModule,
+    AiModule,
+  ],
+  controllers: [AppController],
 })
 export class AppModule {}

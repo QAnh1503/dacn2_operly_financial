@@ -59,23 +59,72 @@ apiClient.interceptors.request.use(
   (error) => Promise.reject(error),
 )
 
-let isRefreshing = false
+let refreshPromise: Promise<string> | null = null
 
-let failedQueue: Array<{
-  resolve: (token: string) => void
-  reject: (error: unknown) => void
-}> = []
+export async function refreshAuthTokens(): Promise<string> {
+  if (refreshPromise) return refreshPromise
 
-function processQueue(error: unknown, token: string | null = null) {
-  failedQueue.forEach((request) => {
-    if (error || !token) {
-      request.reject(error ?? new Error('Unable to refresh access token'))
-    } else {
-      request.resolve(token)
+  refreshPromise = (async () => {
+    const { tokens, updateTokens, logout } = useAuthStore.getState()
+    if (!tokens?.refreshToken) {
+      logout()
+      const authErr = new Error('Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.') as Error & {
+        isAuthExpired?: boolean
+      }
+      authErr.isAuthExpired = true
+      throw authErr
     }
+
+    try {
+      // Dùng axios gốc để tránh interceptor lặp lại.
+      const response = await axios.post(
+        `${API_URL}/auth/refresh`,
+        {
+          refreshToken: tokens.refreshToken,
+        },
+        {
+          timeout: 10000,
+          headers: {
+            'Content-Type': 'application/json',
+          },
+        },
+      )
+
+      const body = response.data?.data ?? response.data
+      const accessToken = body?.accessToken
+      const refreshToken = body?.refreshToken
+
+      if (!accessToken || !refreshToken) {
+        throw new Error('Invalid refresh token response')
+      }
+
+      updateTokens({ accessToken, refreshToken })
+      return accessToken as string
+    } catch (refreshError) {
+      const axErr = refreshError as AxiosError | undefined
+      const status = axErr?.response?.status
+      if (!axErr?.response && (axErr?.code === 'ERR_NETWORK' || axErr?.message === 'Network Error')) {
+        const netErr = new Error(
+          `Không kết nối được tới máy chủ xác thực (${API_URL}) hoặc bị chặn CORS.`,
+        ) as Error & { code?: string }
+        netErr.code = 'ERR_NETWORK'
+        throw netErr
+      }
+      logout()
+      const authErr = new Error(
+        status === 401 || status === 403
+          ? 'Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.'
+          : 'Không thể làm mới phiên đăng nhập, vui lòng đăng nhập lại.',
+      ) as Error & { isAuthExpired?: boolean; status?: number }
+      authErr.isAuthExpired = true
+      authErr.status = status ?? 401
+      throw authErr
+    }
+  })().finally(() => {
+    refreshPromise = null
   })
 
-  failedQueue = []
+  return refreshPromise
 }
 
 // Xử lý response và refresh token khi nhận HTTP 401.
@@ -102,7 +151,13 @@ apiClient.interceptors.response.use(
       | (InternalAxiosRequestConfig & { _retry?: boolean })
       | undefined
 
-    if (!originalRequest || error.response?.status !== 401) {
+    if (!error.response) {
+      const netErr = error as AxiosError & { friendlyMessage?: string }
+      netErr.friendlyMessage = `Không kết nối được tới backend (${API_URL}) hoặc bị chặn CORS.`
+      return Promise.reject(netErr)
+    }
+
+    if (!originalRequest || error.response.status !== 401) {
       return Promise.reject(error)
     }
 
@@ -121,75 +176,16 @@ apiClient.interceptors.response.use(
       return Promise.reject(error)
     }
 
-    // Nếu đang refresh, đưa request vào hàng đợi.
-    if (isRefreshing) {
-      return new Promise<string>((resolve, reject) => {
-        failedQueue.push({ resolve, reject })
-      }).then((token) => {
-        originalRequest.headers = AxiosHeaders.from(
-          originalRequest.headers,
-        )
-        originalRequest.headers.set('Authorization', `Bearer ${token}`)
-
-        return apiClient(originalRequest)
-      })
-    }
-
     originalRequest._retry = true
-    isRefreshing = true
-
-    const { tokens, updateTokens, logout } = useAuthStore.getState()
 
     try {
-      if (!tokens?.refreshToken) {
-        throw new Error('Refresh token is unavailable')
-      }
-
-      // Dùng axios gốc để tránh interceptor lặp lại.
-      const response = await axios.post(
-        `${API_URL}/auth/refresh`,
-        {
-          refreshToken: tokens.refreshToken,
-        },
-        {
-          timeout: 10000,
-          headers: {
-            'Content-Type': 'application/json',
-          },
-        },
-      )
-
-      // Hỗ trợ cả response có wrapper và response dạng flat.
-      const body = response.data?.data ?? response.data
-
-      const accessToken = body?.accessToken
-      const refreshToken = body?.refreshToken
-
-      if (!accessToken || !refreshToken) {
-        throw new Error('Invalid refresh token response')
-      }
-
-      updateTokens({ accessToken, refreshToken })
-      processQueue(null, accessToken)
-
-      originalRequest.headers = AxiosHeaders.from(
-        originalRequest.headers,
-      )
-      originalRequest.headers.set(
-        'Authorization',
-        `Bearer ${accessToken}`,
-      )
-
+      const accessToken = await refreshAuthTokens()
+      originalRequest.headers = AxiosHeaders.from(originalRequest.headers)
+      originalRequest.headers.set('Authorization', `Bearer ${accessToken}`)
       return apiClient(originalRequest)
     } catch (refreshError) {
-      processQueue(refreshError)
-      logout()
-
-      // Không điều hướng ở đây.
-      // RootNavigator sẽ tự chuyển về màn hình đăng nhập.
+      // RootNavigator tự chuyển về màn hình đăng nhập khi logout() chạy.
       return Promise.reject(refreshError)
-    } finally {
-      isRefreshing = false
     }
   },
 )

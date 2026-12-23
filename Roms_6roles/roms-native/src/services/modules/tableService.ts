@@ -1,5 +1,5 @@
 import apiClient from '@/services/api.client'
-import type { Table, TableMapData } from '@/types/table.types'
+import type { Table, TableMapData, SplitOrderItemsPayload } from '@/types/table.types'
 import type { WaiterAssignmentRecord } from '@/utils/waiterAssignment'
 
 export const tableService = {
@@ -37,13 +37,13 @@ export const tableService = {
   delete: (id: string) =>
     apiClient.delete(`/operations/tables/${id}`).then((r) => r.data),
 
-  mergeTables: (sourceIds: string[], targetId: string) =>
+  mergeTables: (tableIds: string[], primaryTableId: string) =>
     apiClient
-      .post('/operations/tables/merge', { sourceTableIds: sourceIds, targetTableId: targetId })
+      .post('/operations/tables/merge', { tableIds, primaryTableId })
       .then((r) => r.data),
 
-  splitTable: (tableId: string) =>
-    apiClient.post(`/operations/tables/${tableId}/split`).then((r) => r.data),
+  splitOrderItems: (sourceTableId: string, payload: SplitOrderItemsPayload) =>
+    apiClient.post(`/operations/tables/${sourceTableId}/split-items`, payload).then((r) => r.data),
 
   listWaiterAssignments: () =>
     apiClient.get<WaiterAssignmentRecord[]>('/operations/waiter-assignments').then((r) =>
@@ -70,5 +70,39 @@ export const tableService = {
   endWaiterAssignment: (assignmentId: string) =>
     apiClient
       .patch<WaiterAssignmentRecord>(`/operations/waiter-assignments/${assignmentId}/end`)
+      .then((r) => r.data),
+
+  getUpcomingPreOrders: () =>
+    apiClient.get<any[]>('/operations/waiter/upcoming-preorders').then((r) =>
+      Array.isArray(r.data) ? r.data : [],
+    ),
+
+  seatPreOrderReservation: (
+    reservationId: string,
+    payload: { tableIds: string[]; primaryTableId: string; pushToKitchen?: boolean },
+  ) =>
+    apiClient
+      .post(`/operations/waiter/reservations/${reservationId}/seat`, payload)
+      .then((r) => r.data),
+
+  pushPreOrderToKitchen: (reservationId: string) =>
+    apiClient
+      .post(`/operations/waiter/reservations/${reservationId}/push-kitchen`, {})
+      .then((r) => r.data),
+
+  lookupMemberByPhone: (phone: string) =>
+    apiClient
+      .get<{
+        found: boolean
+        member: {
+          id: string
+          fullName: string
+          phone: string
+          email: string | null
+          orderCount: number
+          reservationCount: number
+          isVip: boolean
+        } | null
+      }>('/operations/members/lookup', { params: { phone } })
       .then((r) => r.data),
 }
