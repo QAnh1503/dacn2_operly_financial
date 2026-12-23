@@ -385,8 +385,8 @@ export function ProfitabilityAnalysisScreen({ locale }: { locale: Locale }) {
                     <Text style={ui.infoText}>
                       {copy(
                         locale,
-                        `No served orders recorded in ${periodLabel}. Realized revenue, total COGS, and realized profit are ₫0 / —; complete-cost dishes below display theoretical unit BOM cost and theoretical unit margin only.`,
-                        `Không có đơn hàng được phục vụ trong kỳ ${periodLabel}. Doanh thu thực tế, tổng giá vốn và lợi nhuận thực đạt là ₫0 / —; các món đủ định mức bên dưới chỉ hiển thị chi phí và biên lợi nhuận đơn vị lý thuyết.`,
+                        `No served orders recorded in ${periodLabel}. Realized revenue, total COGS, and realized profit are $0 / —; complete-cost dishes below display theoretical unit BOM cost and theoretical unit margin only.`,
+                        `Không có đơn hàng được phục vụ trong kỳ ${periodLabel}. Doanh thu thực tế, tổng giá vốn và lợi nhuận thực đạt là $0 / —; các món đủ định mức bên dưới chỉ hiển thị chi phí và biên lợi nhuận đơn vị lý thuyết.`,
                       )}
                     </Text>
                   </View>

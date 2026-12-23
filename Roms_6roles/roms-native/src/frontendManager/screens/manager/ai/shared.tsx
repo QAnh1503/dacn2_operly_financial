@@ -25,7 +25,7 @@ export const cardShadow = (
   }) ?? {}
 
 export const copy = (locale: Locale, en: string, vi: string) => translate(locale, en, vi)
-export const money = (amount: number) => `₫${amount}M`
+export const money = (amount: number) => `$${amount}M`
 export const historicalRevenueData = {
  Yesterday: { labels: ['Breakfast','Lunch','Afternoon','Dinner'], actual: [3.8,8.4,4.9,10.2], predicted: [4.5,7.3,5.8,8.9], accuracy: '86.7%' },
  'Last Week': { labels: ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'], actual: [10.2,11.4,11.8,12.6,14.3,16.1,13.4], predicted: [11.5,10.2,13.1,11.4,15.6,14.2,14.8], accuracy: '87.9%' },

@@ -7,7 +7,9 @@ import { AiService } from './ai.service.js';
 
 @Module({
   imports: [
-    HttpModule,
+    HttpModule.register({
+      timeout: 15_000,
+    }),
   ],
   controllers: [
     AiController,

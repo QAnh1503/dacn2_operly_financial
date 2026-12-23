@@ -2,5 +2,6 @@
 const amountFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 5 })
 
 export function formatReportMoney(amount: number): string {
-  return `₫${amountFormat.format(amount)}`
+  const value = Number.isFinite(amount) ? amount : 0
+  return value < 0 ? `-$${amountFormat.format(Math.abs(value))}` : `$${amountFormat.format(value)}`
 }
