@@ -4,6 +4,10 @@ export type NotificationType =
   | 'ORDER_NEW'
   | 'ORDER_READY'
   | 'ORDER_REJECTED'
+  | 'RESERVATION_CONFIRMED'
+  | 'RESERVATION_REJECTED'
+  | 'RESERVATION_PAID'
+  | 'BILL_PAID'
   | 'INVENTORY_LOW'
   | 'INFO'
   | 'ERROR';
@@ -13,8 +17,13 @@ export interface AppNotification {
   type: NotificationType;
   title: string;
   message: string;
+  titleVi?: string;
+  titleEn?: string;
+  messageVi?: string;
+  messageEn?: string;
   tableId?: string;
   orderId?: string;
+  reservationId?: string;
   timestamp: Date;
   isRead: boolean;
 }

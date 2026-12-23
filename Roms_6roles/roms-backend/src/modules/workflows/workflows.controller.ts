@@ -21,8 +21,13 @@ import { Roles } from '../../auth/decorators/roles.decorator.js';
 import { RoleName } from '../../generated/prisma/enums.js';
 import { WorkflowsService } from './workflows.service.js';
 import {
+  ConfirmReservationDepositDto,
   CreateReservationDto,
+  PrioritizeKitchenItemDto,
+  RecordKitchenWasteDto,
+  RejectReservationDto,
   ReservationAvailabilityQueryDto,
+  SubmitReservationDepositTransferDto,
   UpdateKitchenItemStatusDto,
   UpdateReservationStatusDto,
 } from './dto/workflows.dto.js';
@@ -42,8 +47,12 @@ export class KitchenController {
 
   @Post('order-items/:id/priority')
   @RequirePermissions('KITCHEN_MANAGE')
-  prioritize(@Param('id', new ParseUUIDPipe()) id: string, @CurrentUser() user: AuthenticatedUser) {
-    return this.workflows.prioritize(id, user);
+  prioritize(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto?: PrioritizeKitchenItemDto,
+  ) {
+    return this.workflows.prioritize(id, user, dto?.toggle === true);
   }
 
   @Patch('order-items/:id/status')
@@ -54,6 +63,34 @@ export class KitchenController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.workflows.updateKitchenItem(id, dto, user);
+  }
+
+  @Post('orders/:orderId/cook-all')
+  @RequirePermissions('KITCHEN_MANAGE')
+  cookAll(
+    @Param('orderId', new ParseUUIDPipe()) orderId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.workflows.cookAllOrderItems(orderId, user);
+  }
+
+  @Post('orders/:orderId/ready-all')
+  @RequirePermissions('KITCHEN_MANAGE')
+  readyAll(
+    @Param('orderId', new ParseUUIDPipe()) orderId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.workflows.readyAllOrderItems(orderId, user);
+  }
+
+  @Post('order-items/:id/waste')
+  @RequirePermissions('KITCHEN_MANAGE')
+  recordWaste(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: RecordKitchenWasteDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.workflows.recordKitchenItemWaste(id, dto, user);
   }
 }
 
@@ -129,5 +166,69 @@ export class ReservationsController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.workflows.confirmReservation(id, dto, user);
+  }
+
+  @Patch(':id/reject')
+  @ApiBearerAuth('JWT-auth')
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionGuard)
+  @Roles(RoleName.MANAGER)
+  @RequirePermissions('RESERVATION_MANAGE')
+  reject(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: RejectReservationDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.workflows.rejectReservation(id, dto, user);
+  }
+
+  @Post(':id/deposit-payment')
+  @ApiBearerAuth('JWT-auth')
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionGuard)
+  @Roles(RoleName.CUSTOMER)
+  @RequirePermissions('RESERVATION_VIEW')
+  initiateDepositPayment(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.workflows.initiateReservationDepositPayment(id, user);
+  }
+
+  @Post(':id/deposit-payment/submit-transfer')
+  @ApiBearerAuth('JWT-auth')
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionGuard)
+  @Roles(RoleName.CUSTOMER)
+  @RequirePermissions('RESERVATION_VIEW')
+  submitDepositTransfer(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: SubmitReservationDepositTransferDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.workflows.submitReservationDepositTransfer(id, dto, user);
+  }
+
+  @Post(':id/deposit-payment/complete')
+  @ApiBearerAuth('JWT-auth')
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionGuard)
+  @Roles(RoleName.CUSTOMER)
+  @RequirePermissions('RESERVATION_VIEW')
+  completeDepositPayment(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: SubmitReservationDepositTransferDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.workflows.completeReservationDepositPayment(id, dto, user);
+  }
+
+  @Patch(':id/deposit-payment/confirm')
+  @ApiBearerAuth('JWT-auth')
+  @UseGuards(JwtAuthGuard, RolesGuard, PermissionGuard)
+  @Roles(RoleName.MANAGER, RoleName.CASHIER)
+  @RequirePermissions('BILL_VIEW')
+  confirmDepositPayment(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: ConfirmReservationDepositDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.workflows.confirmReservationDepositPayment(id, dto, user);
   }
 }

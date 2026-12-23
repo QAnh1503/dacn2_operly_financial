@@ -151,23 +151,21 @@ export class MailService implements OnModuleInit {
     }
 
     const reservationCode = payload.reservationId.slice(0, 8).toUpperCase();
-    const qrPayload = buildReservationQrPayload({
-      reservationCode,
-      depositStatus: payload.depositStatus,
-      preOrderTotal: payload.preOrderTotal,
-      depositAmount: payload.depositAmount,
-    });
+    const isConfirmedPaidReceipt = Boolean(
+      payload.isPaymentReceipt &&
+        payload.paymentConfirmed &&
+        payload.depositStatus === 'PAID',
+    );
+    const qrPayload = isConfirmedPaidReceipt
+      ? buildReservationQrPayload({
+          reservationCode,
+          depositStatus: payload.depositStatus,
+          preOrderTotal: payload.preOrderTotal,
+          depositAmount: payload.depositAmount,
+        })
+      : '';
 
-    let qrPngBuffer: Buffer | null = null;
-    try {
-      qrPngBuffer = await QRCode.toBuffer(qrPayload, {
-        width: 240,
-        margin: 2,
-        errorCorrectionLevel: 'M',
-      });
-    } catch {
-      qrPngBuffer = null;
-    }
+    const qrPngBuffer: Buffer | null = null;
 
     const html = buildReservationEmailHtml({
       reservationId: payload.reservationId,
@@ -182,13 +180,13 @@ export class MailService implements OnModuleInit {
       depositAmount: payload.depositAmount,
       depositStatus: payload.depositStatus,
       qrPayload,
-      hasInlineQrImage: Boolean(qrPngBuffer),
+      hasInlineQrImage: false,
       isPaymentReceipt: payload.isPaymentReceipt,
     });
 
     const subject = payload.isPaymentReceipt
-      ? `[ROMS] Biên lai xác nhận thanh toán #${reservationCode}`
-      : `[ROMS] Xác nhận đặt bàn #${reservationCode}`;
+      ? `[ROMS] Biên lai xác nhận thanh toán đặt cọc #${reservationCode}`
+      : `[ROMS] Tiếp nhận yêu cầu đặt bàn #${reservationCode} (Chờ duyệt)`;
 
     try {
       const info = await transportEntry.transporter.sendMail({

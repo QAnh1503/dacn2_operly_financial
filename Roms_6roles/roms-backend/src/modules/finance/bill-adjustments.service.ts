@@ -1,9 +1,10 @@
 import { MAX_MONEY, assertNumber } from '../numeric.js';
-import { ConflictException, ForbiddenException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, NotFoundException, Optional, UnprocessableEntityException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { AuthenticatedUser } from '../../auth/decorators/current-user.decorator.js';
 import { Prisma, RoleName, type Promotion } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
+import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import { lifecycleTransaction, lockSession } from '../operations/lifecycle-locks.js';
 import type { DiscountDecisionDto, DiscountRequestDto, SplitBillDto } from './dto/finance.dto.js';
 
@@ -82,7 +83,10 @@ function role(user: AuthenticatedUser, ...roles: RoleName[]) {
 
 @Injectable()
 export class BillAdjustmentsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly realtime?: RealtimeGateway,
+  ) {}
 
   async eligiblePromotions(sessionId: string, actor: AuthenticatedUser) {
     role(actor, RoleName.CASHIER);
@@ -246,7 +250,7 @@ export class BillAdjustmentsService {
   }
 
   async apply(id: string, requestId: string, actor: AuthenticatedUser) {
-    return this.change(id, actor, 'BILL_CREATE', async (tx, bill, events) => {
+    const updated = await this.change(id, actor, 'BILL_CREATE', async (tx, bill, events) => {
       const item = discountHistory(events).find(r => r.id === requestId.toLowerCase());
       if (!item) throw new NotFoundException('Discount request not found');
       if (item.status !== 'APPROVED' || !item.requestedBy || !bill.discountAmount.isZero() || bill.promotionId ||
@@ -258,30 +262,34 @@ export class BillAdjustmentsService {
         throw new ConflictException('Invalid approved amount');
       }
       const finalAmount = bill.subtotalAmount.minus(amount);
-      const updated = await tx.bill.update({ where: { id: bill.id }, data: { discountAmount: amount, finalAmount } });
+      const updatedBill = await tx.bill.update({ where: { id: bill.id }, data: { discountAmount: amount, finalAmount } });
       await this.record(tx, bill, actor, applied, {
         requestId: item.id, decisionId: item.review!.id, amount: amount.toFixed(2), finalAmount: finalAmount.toFixed(2),
       });
-      return updated;
+      return updatedBill;
     });
+    this.realtime?.emitBillUpdated({ billId: updated.id, sessionId: updated.sessionId, action: 'DISCOUNT_APPLIED' });
+    return updated;
   }
 
   async promotion(id: string, code: string, actor: AuthenticatedUser) {
-    return this.change(id, actor, 'BILL_CREATE', async (tx, bill, events) => {
+    const updated = await this.change(id, actor, 'BILL_CREATE', async (tx, bill, events) => {
       this.requireFreeDiscount(bill, events);
       const promotion = await tx.promotion.findUnique({ where: { code: code.trim() } });
       const amount = promotionDiscount(promotion, bill.subtotalAmount);
       const finalAmount = bill.subtotalAmount.minus(amount);
       if (!promotion || !finalAmount.gt(0)) throw invalid('Promotion must leave a positive amount due');
-      const updated = await tx.bill.update({ where: { id }, data: { promotionId: promotion.id, discountAmount: amount, finalAmount } });
+      const updatedBill = await tx.bill.update({ where: { id }, data: { promotionId: promotion.id, discountAmount: amount, finalAmount } });
       await this.record(tx, bill, actor, 'BILL_PROMOTION_APPLIED', { promotionId: promotion.id,
         amount: amount.toFixed(2), finalAmount: finalAmount.toFixed(2) });
-      return updated;
+      return updatedBill;
     });
+    this.realtime?.emitBillUpdated({ billId: updated.id, sessionId: updated.sessionId, action: 'PROMOTION_APPLIED' });
+    return updated;
   }
 
   async split(id: string, dto: SplitBillDto, actor: AuthenticatedUser) {
-    return this.change(id, actor, 'BILL_CREATE', async (tx, bill, events) => {
+    const res = await this.change(id, actor, 'BILL_CREATE', async (tx, bill, events) => {
       if (events.some(e => e.action === 'BILL_SPLIT_CHILD') ||
           discountHistory(events).some(r => r.status === 'PENDING' || r.status === 'APPROVED') ||
           await tx.bill.count({ where: { sessionId: bill.sessionId, status: { not: 'VOIDED' } } }) !== 1) {
@@ -312,6 +320,9 @@ export class BillAdjustmentsService {
           discount: c.discountAmount.toFixed(2), net: c.finalAmount.toFixed(2) })) });
       return { originalBillId: bill.id, children };
     });
+    const sessionId = res.children[0]?.sessionId ?? '';
+    this.realtime?.emitBillUpdated({ billId: res.originalBillId, sessionId, action: 'SPLIT' });
+    return res;
   }
 
   async requests(actor: AuthenticatedUser) {

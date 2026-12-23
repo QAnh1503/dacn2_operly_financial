@@ -191,9 +191,9 @@ describe('MailService', () => {
     expect(html).toContain('$86.00');
     expect(html).toContain('$25.80');
     expect(html).toContain('$60.20');
-    expect(html).toContain('Chưa hỗ trợ thanh toán trực tuyến');
+    expect(html).toContain('Đang chờ Quản lý phê duyệt');
     expect(html).not.toMatch(/DEMO QR|QR DEMO/i);
-    expect(html).toContain('cid:roms-reservation-qr@roms');
+    expect(html).not.toContain('cid:roms-reservation-qr@roms');
   });
 
   it('reads SMTP_SECURE=true with port 465 correctly from env', () => {
@@ -246,7 +246,7 @@ describe('MailService', () => {
       expect(smtp.received).toHaveLength(1);
       expect(smtp.received[0]!.rcptTo.join(',')).toContain('customer@example.com');
       expect(smtp.received[0]!.rawData).toContain('1136EEEC');
-      expect(smtp.received[0]!.rawData).toContain('roms-reservation-qr-1136EEEC.png');
+      expect(smtp.received[0]!.rawData).not.toContain('roms-reservation-qr-1136EEEC.png');
     } finally {
       await smtp.close();
       for (const [k, v] of Object.entries(prevEnv)) {

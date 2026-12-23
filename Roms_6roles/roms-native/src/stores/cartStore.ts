@@ -9,14 +9,23 @@ export interface CartItem {
   quantity: number;
 }
 
+export interface SelectedDineInTable {
+  id: string;
+  tableNumber: string;
+  floor?: number;
+  sessionId?: string | null;
+}
+
 interface CartStore {
   items: CartItem[];
+  selectedDineInTable: SelectedDineInTable | null;
   updatedAt: number;
 
   addItem: (menuItem: MenuItem, quantity?: number) => void;
   removeItem: (menuItemId: string) => void;
   updateQuantity: (menuItemId: string, quantity: number) => void;
   clearCart: () => void;
+  setSelectedDineInTable: (table: SelectedDineInTable | null) => void;
 }
 
 const ONE_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -46,7 +55,15 @@ export const useCartStore = create<CartStore>()(
   persist(
     (set, get) => ({
       items: [],
+      selectedDineInTable: null,
       updatedAt: Date.now(),
+
+      setSelectedDineInTable: (table) => {
+        set({
+          selectedDineInTable: table,
+          updatedAt: Date.now(),
+        });
+      },
 
       /**
        * Thêm món vào giỏ hàng.

@@ -76,13 +76,13 @@ function paymentStatusDisplay(depositAmount: string, depositStatus: string): {
   }
   if (Number.isFinite(deposit) && deposit > 0) {
     return {
-      label: 'Chưa thanh toán • Chưa hỗ trợ thanh toán trực tuyến',
-      bgColor: '#FEF2F2',
-      textColor: '#B91C1C',
+      label: 'Chưa thanh toán • Đang chờ Quản lý phê duyệt',
+      bgColor: '#FFF7ED',
+      textColor: '#C2410C',
     };
   }
   return {
-    label: 'Chưa thanh toán hóa đơn (Không yêu cầu đặt cọc trước)',
+    label: 'Không yêu cầu đặt cọc trước (Chờ Quản lý phê duyệt)',
     bgColor: '#FFFBEB',
     textColor: '#92400E',
   };
@@ -132,22 +132,29 @@ export function buildReservationEmailHtml(input: ReservationEmailTemplateInput):
       </tr>
     `;
 
-  const qrBlockHtml = input.hasInlineQrImage
+  const qrBlockHtml = !input.isPaymentReceipt
     ? `
-      <div style="margin-top:22px;padding:18px;border:1px solid #FED7AA;border-radius:12px;background:#FFF7ED;text-align:center;">
-        <div style="font-size:13px;font-weight:800;color:#9A3412;">
-          Mã QR nhận diện đơn đặt bàn • Chưa hỗ trợ thanh toán trực tuyến
+      <div style="margin-top:22px;padding:16px;border:1px solid #FED7AA;border-radius:12px;background:#FFF7ED;">
+        <div style="font-size:13px;font-weight:800;color:#C2410C;margin-bottom:6px;">
+          Trạng thái xử lý: Đang chờ Quản lý phê duyệt
         </div>
-        <div style="margin:12px auto;">
-          <img src="cid:roms-reservation-qr@roms" alt="Mã QR đơn đặt bàn" width="160" height="160" style="display:inline-block;border:1px solid #FED7AA;border-radius:8px;background:#FFFFFF;padding:6px;" />
-        </div>
-        <div style="font-size:12px;color:#78716C;line-height:1.5;">
-          Hiện hệ thống <strong>chưa hỗ trợ thanh toán trực tuyến</strong>. Quét mã QR này không thực hiện chuyển tiền và không thay đổi trạng thái thanh toán.<br/>
-          <code style="font-size:11px;color:#44403C;">${escapeHtml(input.qrPayload)}</code>
+        <div style="font-size:13px;color:#44403C;line-height:1.55;">
+          Yêu cầu đặt bàn của bạn đã được ghi nhận ở trạng thái <strong>Pending</strong>. Nếu đặt bàn có khoản đặt cọc, bạn vui lòng chờ Quản lý phê duyệt đơn trước khi thực hiện thanh toán đặt cọc trong ứng dụng ROMS.
         </div>
       </div>
     `
-    : '';
+    : input.depositStatus === 'PAID'
+      ? `
+        <div style="margin-top:22px;padding:16px;border:1px solid #A7F3D0;border-radius:12px;background:#ECFDF5;">
+          <div style="font-size:13px;font-weight:800;color:#047857;margin-bottom:6px;">
+            Biên lai xác nhận đặt cọc
+          </div>
+          <div style="font-size:13px;color:#065F46;line-height:1.55;">
+            Khoản đặt cọc <strong>${escapeHtml(formatMoneyUSD(input.depositAmount))}</strong> cho đặt bàn <strong>#${escapeHtml(input.reservationCode)}</strong> đã được Quản lý / Thu ngân xác nhận thanh toán thành công.
+          </div>
+        </div>
+      `
+      : '';
 
   return `<!DOCTYPE html>
 <html lang="vi">
@@ -247,7 +254,7 @@ export function buildReservationEmailHtml(input: ReservationEmailTemplateInput):
     </div>
 
     <div style="padding:16px 28px;background:#FAF8F5;border-top:1px solid #E7E5E4;font-size:12px;color:#78716C;text-align:center;">
-      Email tự động từ hệ thống ROMS Restaurant. Hiện chưa hỗ trợ thanh toán trực tuyến qua mã QR.
+      Email tự động từ hệ thống ROMS Restaurant.
     </div>
   </div>
 </body>

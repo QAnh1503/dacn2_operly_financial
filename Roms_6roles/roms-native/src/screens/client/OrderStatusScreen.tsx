@@ -1,714 +1,1379 @@
-
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useMemo, useState } from 'react'
 import {
   ActivityIndicator,
   Pressable,
-  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from 'react-native'
 import { useNavigation, useRoute } from '@react-navigation/native'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  ChefHat,
+  AlertCircle,
+  Bell,
+  Check,
   CheckCircle2,
-  Clock,
   CreditCard,
+  Flame,
   RefreshCw,
   UtensilsCrossed,
-  AlertCircle,
 } from 'lucide-react-native'
 
-import { orderService } from '@/services/modules/orderService'
-import { queryKeys } from '@/constants/queryKeys'
-import { getSocket } from '@/lib/socket'
 import { ROUTES } from '@/constants/routes'
 import { useClientLocale } from '@/contexts/ClientLocaleContext'
+import { useSocketMultiple } from '@/hooks/useSocket'
+import { orderService } from '@/services/modules/orderService'
+import { useCartStore } from '@/stores/cartStore'
 import { formatCustomerUSD, parseValidPrice } from '@/utils/formatCustomerUSD'
-import DemoQrCard from '@/components/client/DemoQrCard'
 
-const statusLabels: Record<string, string> = {
-  CREATED: 'Order received',
-  CONFIRMED: 'Order confirmed',
-  IN_PROGRESS: 'Being prepared',
-  COOKING: 'Being prepared',
-  READY: 'Ready to serve',
-  SERVED: 'Served',
-  COMPLETED: 'Completed',
-  CANCELLED: 'Cancelled',
+const C = {
+  headerBg: '#171717',
+  headerPillBg: '#262626',
+  headerBorder: '#333333',
+  bg: '#F7F5F2',
+  surface: '#FFFFFF',
+  ink: '#171717',
+  muted: '#6B6660',
+  border: '#E5E7E8',
+  orange: '#D95D16',
+  orangeLight: '#F97316',
+  orangeSoft: '#FFF3EC',
+  orangeBorder: '#F5C4A7',
+  red: '#DC2626',
+  redSoft: '#FEF2F2',
+  redBorder: '#FECACA',
+  successBg: '#ECFDF5',
+  successText: '#047857',
+  successBorder: '#A7F3D0',
+  disabledBg: '#F3F4F6',
+  disabledText: '#9CA3AF',
 }
 
-const statusRank: Record<string, number> = {
-  CREATED: 0,
-  CONFIRMED: 1,
-  IN_PROGRESS: 2,
-  COOKING: 2,
-  READY: 3,
-  SERVED: 4,
-  COMPLETED: 4,
+interface CustomerTableRow {
+  id: string
+  tableNumber: string
+  floor: number
+  capacity: number
+  status: string
+  isOwnActiveSession?: boolean
+  diningSessions?: { id: string; sessionCode: string; status: string }[]
 }
 
-const steps = [
-  { label: 'Order received', icon: CheckCircle2 },
-  { label: 'Being prepared', icon: ChefHat },
-  { label: 'Ready to serve', icon: UtensilsCrossed },
-]
-
-interface OrderStatusRouteParams {
-  tableId?: string
-  orderId?: string
+interface ActiveOrderRow {
+  id: string
+  orderCode: string
+  sessionId: string
+  status: string
+  totalAmount: string | number
+  createdAt: string
+  waiterCall?: { createdAt: string; acknowledged: boolean } | null
+  paymentCall?: { createdAt: string; acknowledged: boolean } | null
+  session?: {
+    id: string
+    sessionCode: string
+    table?: { id: string; tableNumber: string; floor: number }
+  }
+  orderItems?: {
+    id: string
+    menuItemId: string
+    quantity: number
+    unitPrice: string | number
+    notes?: string | null
+    itemStatus: 'PENDING' | 'COOKING' | 'READY' | 'SERVED' | 'REJECTED'
+    rejectionReason?: string | null
+    menuItem?: { name: string; category?: { name: string } | null }
+  }[]
 }
+
+type ViewMode = 'tracking' | 'tables'
 
 export default function OrderStatusScreen() {
   const navigation = useNavigation<any>()
   const route = useRoute<any>()
-  const { t } = useClientLocale()
+  const queryClient = useQueryClient()
+  const { width } = useWindowDimensions()
+  const { locale, t } = useClientLocale()
+  const setSelectedDineInTable = useCartStore((state) => state.setSelectedDineInTable)
 
-  const { tableId, orderId } = (route.params ?? {}) as OrderStatusRouteParams
-  const [paymentRequested, setPaymentRequested] = useState(false)
+  const isWide = width >= 860
 
-  const {
-    data: order,
-    isLoading,
-    isError,
-    isRefetching,
-    refetch,
-  } = useQuery({
-    queryKey: orderId ? queryKeys.orders.byId(orderId) : ['customer', 'active-order', tableId ?? 'any'],
-    queryFn: async () => {
-      if (orderId) return orderService.getById(orderId)
-      const activeList = await orderService.getCustomerActiveOrders(tableId)
-      return activeList[0] ?? null
-    },
-    refetchInterval: 3000,
+  const [mode, setMode] = useState<ViewMode | null>(null)
+  const [selectedTableId, setSelectedTableId] = useState<string | null>(
+    route.params?.tableId ?? null,
+  )
+  const [selectedFloor, setSelectedFloor] = useState<number | 'ALL'>('ALL')
+  const [callingWaiter, setCallingWaiter] = useState(false)
+  const [callingPayment, setCallingPayment] = useState(false)
+  const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
+
+  const activeOrdersQuery = useQuery({
+    queryKey: ['customer-active-orders'],
+    queryFn: () => orderService.getCustomerActiveOrders(),
+    refetchInterval: 10000,
   })
 
-  const paymentMutation = useMutation({
-    mutationFn: (sessionId: string) => orderService.customerCallForPayment(sessionId),
-    onSuccess: () => {
-      setPaymentRequested(true)
-    },
+  const tablesQuery = useQuery({
+    queryKey: ['customer-tables'],
+    queryFn: () => orderService.getCustomerTables(),
+    refetchInterval: 15000,
   })
 
-  const refreshOrder = useCallback(() => {
-    if (orderId || tableId) void refetch()
-  }, [refetch, orderId, tableId])
+  const invalidateLiveState = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ['customer-active-orders'] })
+    void queryClient.invalidateQueries({ queryKey: ['customer-tables'] })
+  }, [queryClient])
 
-  // Listen for order updates through Socket.IO.
-  useEffect(() => {
-    if (!tableId || !process.env.EXPO_PUBLIC_SOCKET_URL?.trim()) return
+  useSocketMultiple([
+    { name: 'order:new', handler: invalidateLiveState },
+    {
+      name: 'order:item-updated',
+      handler: (payload: any) => {
+        invalidateLiveState()
+        if (payload?.itemStatus === 'REJECTED' && payload?.dishName) {
+          setFeedback({
+            type: 'err',
+            text: t(
+              `Bếp đã từ chối món ${payload.dishName}${payload.rejectionReason ? `: ${payload.rejectionReason}` : ''}`,
+              `Kitchen rejected ${payload.dishName}${payload.rejectionReason ? `: ${payload.rejectionReason}` : ''}`,
+            ),
+          })
+        } else if (payload?.itemStatus === 'READY' && payload?.dishName) {
+          setFeedback({
+            type: 'ok',
+            text: t(
+              `Món ${payload.dishName} đã nấu xong và sẵn sàng phục vụ!`,
+              `${payload.dishName} is ready to be served!`,
+            ),
+          })
+        }
+      },
+    },
+    { name: 'order:ready', handler: invalidateLiveState },
+    { name: 'order:served', handler: invalidateLiveState },
+    {
+      name: 'waiter:assistance-acknowledged',
+      handler: () => {
+        invalidateLiveState()
+        setFeedback({
+          type: 'ok',
+          text: t(
+            'Nhân viên phục vụ đã tiếp nhận yêu cầu của bàn bạn.',
+            'A waiter has acknowledged your table request.',
+          ),
+        })
+      },
+    },
+    {
+      name: 'menu:availability-updated',
+      handler: () => {
+        void queryClient.invalidateQueries({ queryKey: ['customer-menu-dinein'] })
+      },
+    },
+    {
+      name: 'bill:paid',
+      handler: (payload: any) => {
+        invalidateLiveState()
+        const tableLabel = payload?.tableNumber ? `Bàn ${payload.tableNumber}` : 'bàn của bạn'
+        const tableLabelEn = payload?.tableNumber ? `Table ${payload.tableNumber}` : 'your table'
+        setFeedback({
+          type: 'ok',
+          text: t(
+            `Hóa đơn cho ${tableLabel} đã được thu ngân xác nhận thanh toán thành công!`,
+            `Bill for ${tableLabelEn} has been confirmed paid by the cashier!`,
+          ),
+        })
+      },
+    },
+    { name: 'connect', handler: invalidateLiveState },
+  ])
 
-    const socket = getSocket()
+  const activeOrders = useMemo(
+    () => (activeOrdersQuery.data ?? []) as ActiveOrderRow[],
+    [activeOrdersQuery.data],
+  )
+  const tables = useMemo(
+    () => (tablesQuery.data ?? []) as CustomerTableRow[],
+    [tablesQuery.data],
+  )
 
-    socket.connect()
-    socket.emit('table:join', { tableId })
-    socket.on('order:item-updated', refreshOrder)
+  const effectiveTableId =
+    selectedTableId ??
+    activeOrders[0]?.session?.table?.id ??
+    (route.params?.tableId ? String(route.params.tableId) : null)
 
-    return () => {
-      socket.off('order:item-updated', refreshOrder)
-      socket.emit('table:leave', { tableId })
-      socket.disconnect()
+  const resolvedMode: ViewMode =
+    route.params?.pickTable && mode !== 'tracking'
+      ? 'tables'
+      : mode ?? (activeOrders.length > 0 ? 'tracking' : 'tables')
+
+  const floors = useMemo(() => {
+    const set = new Set<number>()
+    tables.forEach((tb) => {
+      if (typeof tb.floor === 'number') set.add(tb.floor)
+    })
+    return Array.from(set).sort((a, b) => a - b)
+  }, [tables])
+
+  const filteredTables = useMemo(() => {
+    if (selectedFloor === 'ALL') return tables
+    return tables.filter((tb) => tb.floor === selectedFloor)
+  }, [selectedFloor, tables])
+
+  const selectedTable = useMemo(
+    () => tables.find((tb) => tb.id === effectiveTableId) ?? null,
+    [effectiveTableId, tables],
+  )
+
+  // Active session & tracking aggregation
+  const currentSessionId = activeOrders[0]?.sessionId ?? null
+  const currentTableNumber =
+    activeOrders[0]?.session?.table?.tableNumber ?? selectedTable?.tableNumber ?? '--'
+  const currentOrderCode = activeOrders[0]?.orderCode ?? ''
+
+  const allOrderedLines = useMemo(() => {
+    const lines: {
+      id: string
+      orderCode: string
+      dishName: string
+      quantity: number
+      unitPrice: number
+      itemStatus: 'PENDING' | 'COOKING' | 'READY' | 'SERVED' | 'REJECTED'
+      rejectionReason?: string | null
+    }[] = []
+    for (const order of activeOrders) {
+      for (const item of order.orderItems ?? []) {
+        lines.push({
+          id: item.id,
+          orderCode: order.orderCode,
+          dishName: item.menuItem?.name ?? t('Món ăn', 'Dish'),
+          quantity: item.quantity,
+          unitPrice: parseValidPrice(item.unitPrice) ?? 0,
+          itemStatus: item.itemStatus,
+          rejectionReason: item.rejectionReason,
+        })
+      }
     }
-  }, [tableId, refreshOrder])
+    return lines
+  }, [activeOrders, t])
 
-  const orderItems = order?.orderItems ?? []
-  const orderStatus = order?.status ?? 'CREATED'
-  const currentRank = statusRank[orderStatus] ?? 0
+  const activeSessionSubtotal = useMemo(() => {
+    return allOrderedLines
+      .filter((line) => line.itemStatus !== 'REJECTED')
+      .reduce((acc, line) => acc + line.unitPrice * line.quantity, 0)
+  }, [allOrderedLines])
 
-  const formatMoney = (value: unknown) => {
-    const amount = parseValidPrice(value)
-    return amount === null ? '--' : formatCustomerUSD(amount)
-  }
+  const progressSummary = useMemo(() => {
+    const valid = allOrderedLines.filter((l) => l.itemStatus !== 'REJECTED')
+    if (!valid.length) {
+      return {
+        step: 1,
+        label: allOrderedLines.length
+          ? t('Món đã bị từ chối', 'Dishes rejected')
+          : t('Đã đặt', 'Placed'),
+      }
+    }
+    const hasCooking = valid.some((l) => l.itemStatus === 'COOKING')
+    const allReadyOrServed = valid.every(
+      (l) => l.itemStatus === 'READY' || l.itemStatus === 'SERVED',
+    )
+    const allServed = valid.every((l) => l.itemStatus === 'SERVED')
+    if (allServed) return { step: 3, label: t('Đã phục vụ', 'Served') }
+    if (allReadyOrServed) return { step: 3, label: t('Sẵn sàng phục vụ', 'Ready to serve') }
+    if (hasCooking || valid.some((l) => l.itemStatus === 'READY' || l.itemStatus === 'SERVED')) {
+      return { step: 2, label: t('Đang chế biến', 'Cooking') }
+    }
+    return { step: 1, label: t('Đang chờ bếp nhận', 'Waiting for kitchen') }
+  }, [allOrderedLines, t])
 
-  const getStatusLabel = (status?: string) => {
-    if (!status) return t('Không xác định', 'Unknown')
-    return statusLabels[status] ?? status
-  }
+  const waiterCallState = activeOrders[0]?.waiterCall ?? null
+  const paymentCallState = activeOrders[0]?.paymentCall ?? null
 
-  const handleAddMore = () => {
-    const activeTableId = tableId ?? (order as any)?.session?.table?.id
-    if (!activeTableId) {
-      navigation.navigate(ROUTES.CLIENT.MENU)
+  const handleSelectTable = (table: CustomerTableRow) => {
+    setFeedback(null)
+    if (table.isOwnActiveSession) {
+      const ownSessionId = table.diningSessions?.[0]?.id ?? null
+      setSelectedTableId(table.id)
+      setSelectedDineInTable({
+        id: table.id,
+        tableNumber: table.tableNumber,
+        floor: table.floor,
+        sessionId: ownSessionId,
+      })
+      setMode('tracking')
       return
     }
-    navigation.navigate(ROUTES.CLIENT.MENU, { tableId: activeTableId })
+    if (table.status !== 'AVAILABLE') {
+      return
+    }
+    setSelectedTableId(table.id)
+    setSelectedDineInTable({
+      id: table.id,
+      tableNumber: table.tableNumber,
+      floor: table.floor,
+      sessionId: null,
+    })
+    navigation.navigate(ROUTES.CLIENT.MENU, {
+      tableId: table.id,
+      tableNumber: table.tableNumber,
+    })
+  }
+
+  const handleOpenAddMore = () => {
+    if (!currentSessionId || !activeOrders[0]?.session?.table?.id) return
+    const tbl = activeOrders[0].session.table
+    setFeedback(null)
+    setSelectedDineInTable({
+      id: tbl.id,
+      tableNumber: tbl.tableNumber,
+      floor: tbl.floor,
+      sessionId: currentSessionId,
+    })
+    navigation.navigate(ROUTES.CLIENT.MENU, {
+      tableId: tbl.id,
+      tableNumber: tbl.tableNumber,
+      sessionId: currentSessionId,
+    })
+  }
+
+  const handleCallWaiter = async () => {
+    if (!currentSessionId || callingWaiter) return
+    setCallingWaiter(true)
+    setFeedback(null)
+    try {
+      const res = await orderService.customerCallWaiter(currentSessionId)
+      await queryClient.invalidateQueries({ queryKey: ['customer-active-orders'] })
+      setFeedback({
+        type: 'ok',
+        text: res.cooldownActive
+          ? t(
+              'Bạn vừa gọi nhân viên phục vụ. Nhân viên đang tới hỗ trợ.',
+              'Assistance request was recently sent. A waiter is on the way.',
+            )
+          : t(
+              'Đã gửi yêu cầu gọi nhân viên phục vụ tới bàn của bạn.',
+              'Waiter assistance request sent for your table.',
+            ),
+      })
+    } catch (err: any) {
+      const rawMsg = String(err?.response?.data?.message || '').toLowerCase()
+      setFeedback({
+        type: 'err',
+        text: rawMsg.includes('no active customer orders')
+          ? t('Chưa tìm thấy đơn đang mở của bạn ở bàn này.', 'No active orders found for your table.')
+          : rawMsg.includes('session not found')
+            ? t('Không tìm thấy phiên bàn đang mở.', 'Dining session not found.')
+            : t('Không thể gửi yêu cầu gọi nhân viên. Vui lòng thử lại.', 'Could not call waiter. Please try again.'),
+      })
+    } finally {
+      setCallingWaiter(false)
+    }
+  }
+
+  const handleCallPayment = async () => {
+    if (!currentSessionId || callingPayment) return
+    setCallingPayment(true)
+    setFeedback(null)
+    try {
+      await orderService.customerCallForPayment(currentSessionId)
+      await queryClient.invalidateQueries({ queryKey: ['customer-active-orders'] })
+      setFeedback({
+        type: 'ok',
+        text: t(
+          'Đã gửi yêu cầu thanh toán tới thu ngân và nhân viên phục vụ.',
+          'Payment request sent to cashier and waiter.',
+        ),
+      })
+    } catch (err: any) {
+      const rawMsg = String(err?.response?.data?.message || '').toLowerCase()
+      setFeedback({
+        type: 'err',
+        text: rawMsg.includes('open session with orders required')
+          ? t('Bàn cần có món đang phục vụ trước khi yêu cầu thanh toán.', 'An open session with orders is required before requesting payment.')
+          : t('Không thể gửi yêu cầu thanh toán. Vui lòng thử lại.', 'Could not request payment. Please try again.'),
+      })
+    } finally {
+      setCallingPayment(false)
+    }
+  }
+
+  const renderItemStatusBadge = (
+    status: NonNullable<ActiveOrderRow['orderItems']>[number]['itemStatus'],
+  ) => {
+    switch (status) {
+      case 'PENDING':
+        return {
+          label: t('Đang chờ', 'Pending'),
+          bg: '#F3F4F6',
+          text: '#374151',
+          border: '#E5E7EB',
+        }
+      case 'COOKING':
+        return {
+          label: t('Đang nấu', 'Cooking'),
+          bg: C.orangeSoft,
+          text: C.orange,
+          border: C.orangeBorder,
+        }
+      case 'READY':
+        return {
+          label: t('Sẵn sàng', 'Ready'),
+          bg: C.successBg,
+          text: C.successText,
+          border: C.successBorder,
+        }
+      case 'SERVED':
+        return {
+          label: t('Đã phục vụ', 'Served'),
+          bg: '#171717',
+          text: '#FFFFFF',
+          border: '#171717',
+        }
+      case 'REJECTED':
+      default:
+        return {
+          label: t('Từ chối', 'Rejected'),
+          bg: C.redSoft,
+          text: C.red,
+          border: C.redBorder,
+        }
+    }
+  }
+
+  const renderTableStatusLabel = (table: CustomerTableRow) => {
+    if (table.isOwnActiveSession) {
+      return {
+        label: t('Bàn của bạn', 'Your Table'),
+        color: C.orange,
+        bg: C.orangeSoft,
+        border: C.orangeBorder,
+      }
+    }
+    switch (table.status) {
+      case 'AVAILABLE':
+        return {
+          label: t('Bàn trống', 'Available'),
+          color: C.successText,
+          bg: C.successBg,
+          border: C.successBorder,
+        }
+      case 'OCCUPIED':
+        return {
+          label: t('Đang có khách', 'Occupied'),
+          color: C.disabledText,
+          bg: C.disabledBg,
+          border: C.border,
+        }
+      case 'RESERVED':
+        return {
+          label: t('Đã đặt trước', 'Reserved'),
+          color: '#92400E',
+          bg: '#FFFBEB',
+          border: '#FDE68A',
+        }
+      default:
+        return {
+          label: t('Không khả dụng', 'Unavailable'),
+          color: C.disabledText,
+          bg: C.disabledBg,
+          border: C.border,
+        }
+    }
   }
 
   return (
-    <ScrollView
-      style={styles.screen}
-      contentContainerStyle={styles.content}
-      refreshControl={
-        <RefreshControl
-          refreshing={isRefetching}
-          onRefresh={refreshOrder}
-          tintColor="#F97316"
-          colors={['#F97316']}
-        />
-      }
-    >
-      <View style={styles.container}>
-        {/* Header */}
-        <View style={styles.header}>
-          <View style={styles.headerIcon}>
-            <UtensilsCrossed size={25} color="#EA580C" />
-          </View>
-
-          <Text style={styles.title}>
-            {t('Đơn hàng của bạn', 'Your order')}
-          </Text>
-
-          {order && (
-            <Text style={styles.orderCode}>
-              {t('Mã đơn hàng', 'Order')} {order.orderCode || order.id}
-            </Text>
-          )}
-
-          <View style={styles.statusBadge}>
-            <Text style={styles.statusText}>
-              {getStatusLabel(orderStatus)}
+    <View style={styles.root}>
+      {feedback && (
+        <View style={styles.feedbackWrap}>
+          <View
+            style={[
+              styles.feedbackBanner,
+              feedback.type === 'ok' ? styles.feedbackOk : styles.feedbackErr,
+            ]}
+          >
+            <Text
+              style={[
+                styles.feedbackText,
+                { color: feedback.type === 'ok' ? C.successText : C.red },
+              ]}
+            >
+              {feedback.text}
             </Text>
           </View>
         </View>
+      )}
 
-        {/* Missing table ID */}
-        {!tableId && (
-          <View style={styles.warningBox}>
-            <AlertCircle size={20} color="#B45309" />
-            <Text style={styles.warningText}>
-              {t(
-                'Vui lòng mở trang này bằng cách quét mã QR tại bàn để theo dõi đơn hàng.',
-                'Open this page from the QR code at your table to track an order.',
-              )}
-            </Text>
+      {activeOrdersQuery.isLoading && resolvedMode === 'tracking' ? (
+        <View style={styles.center}>
+          <ActivityIndicator size="large" color={C.orange} />
+          <Text style={styles.mutedText}>{t('Đang tải đơn tại bàn...', 'Loading dine-in order...')}</Text>
+        </View>
+      ) : resolvedMode === 'tracking' && activeOrders.length > 0 ? (
+        <ScrollView style={styles.scroll} contentContainerStyle={styles.trackingContainer}>
+          {/* Table Code + Order Code + "+ Gọi thêm món" */}
+          <View style={styles.tableTopRow}>
+            <View>
+              <Text style={styles.tableHeroTitle}>{currentTableNumber}</Text>
+              <Text style={styles.tableHeroOrderCode}>{currentOrderCode}</Text>
+            </View>
+            <View style={styles.topActionRow}>
+              <Pressable
+                style={styles.refreshIconBtn}
+                onPress={invalidateLiveState}
+                accessibilityLabel={t('Tải lại', 'Refresh')}
+              >
+                <RefreshCw size={16} color={C.ink} />
+              </Pressable>
+              <Pressable style={styles.addMoreBtn} onPress={handleOpenAddMore}>
+                <UtensilsCrossed size={15} color="#FFFFFF" />
+                <Text style={styles.addMoreBtnText}>{t('+ Gọi thêm món', '+ Add dishes')}</Text>
+              </Pressable>
+            </View>
           </View>
-        )}
 
-        {/* Loading */}
-        {isLoading && (
-          <View style={styles.centerState}>
-            <ActivityIndicator size="large" color="#F97316" />
-            <Text style={styles.mutedText}>
-              {t('Đang tải đơn hàng...', 'Loading your order...')}
-            </Text>
-          </View>
-        )}
-
-        {/* Error */}
-        {isError && (
-          <View style={styles.errorBox}>
-            <AlertCircle size={21} color="#DC2626" />
-
-            <Text style={styles.errorText}>
-              {t(
-                'Không thể tải trạng thái đơn hàng.',
-                'We could not load the order status.',
-              )}
-            </Text>
-
-            <Pressable
-              onPress={refreshOrder}
-              style={styles.retryButton}
-            >
-              <Text style={styles.retryText}>
-                {t('Thử lại', 'Try again')}
+          {/* TIẾN TRÌNH CHUẨN BỊ MÓN ĂN Card */}
+          <View style={styles.card}>
+            <View style={styles.progressHeaderRow}>
+              <Text style={styles.progressTitle}>
+                {t('TIẾN TRÌNH CHUẨN BỊ MÓN ĂN:', 'DISH PREPARATION PROGRESS:')}
               </Text>
-            </Pressable>
+              <Text style={styles.progressStatusLabel}>{progressSummary.label}</Text>
+            </View>
+
+            <View style={styles.stepperRow}>
+              {/* Step 1: Đã đặt */}
+              <View style={styles.stepItem}>
+                <View
+                  style={[
+                    styles.stepCircle,
+                    progressSummary.step >= 1 && styles.stepCircleDone,
+                  ]}
+                >
+                  <CheckCircle2
+                    size={22}
+                    color={progressSummary.step >= 1 ? C.orange : C.disabledText}
+                  />
+                </View>
+                <Text
+                  style={[
+                    styles.stepLabel,
+                    progressSummary.step >= 1 && styles.stepLabelActive,
+                  ]}
+                >
+                  {t('Đã đặt', 'Ordered')}
+                </Text>
+              </View>
+
+              <View
+                style={[
+                  styles.stepConnector,
+                  progressSummary.step >= 2 && styles.stepConnectorActive,
+                ]}
+              />
+
+              {/* Step 2: Đang nấu */}
+              <View style={styles.stepItem}>
+                <View
+                  style={[
+                    styles.stepCircle,
+                    progressSummary.step >= 2 && styles.stepCircleDone,
+                  ]}
+                >
+                  <Flame
+                    size={22}
+                    color={progressSummary.step >= 2 ? C.orange : C.disabledText}
+                  />
+                </View>
+                <Text
+                  style={[
+                    styles.stepLabel,
+                    progressSummary.step >= 2 && styles.stepLabelActive,
+                  ]}
+                >
+                  {t('Đang nấu', 'Cooking')}
+                </Text>
+              </View>
+
+              <View
+                style={[
+                  styles.stepConnector,
+                  progressSummary.step >= 3 && styles.stepConnectorActive,
+                ]}
+              />
+
+              {/* Step 3: Sẵn sàng */}
+              <View style={styles.stepItem}>
+                <View
+                  style={[
+                    styles.stepCircle,
+                    progressSummary.step >= 3 && styles.stepCircleDone,
+                  ]}
+                >
+                  <CheckCircle2
+                    size={22}
+                    color={progressSummary.step >= 3 ? C.orange : C.disabledText}
+                  />
+                </View>
+                <Text
+                  style={[
+                    styles.stepLabel,
+                    progressSummary.step >= 3 && styles.stepLabelActive,
+                  ]}
+                >
+                  {t('Sẵn sàng', 'Ready')}
+                </Text>
+              </View>
+            </View>
           </View>
-        )}
 
-        {/* Order progress */}
-        {order && orderStatus !== 'CANCELLED' && (
-          <View style={styles.progressSection}>
-            <Text style={styles.sectionTitle}>
-              {t('Tiến trình đơn hàng', 'Order progress')}
-            </Text>
+          {/* TRẠNG THÁI CÁC MÓN ĐÃ ĐẶT */}
+          <Text style={styles.sectionHeading}>
+            {t(
+              `TRẠNG THÁI CÁC MÓN ĐÃ ĐẶT (${allOrderedLines.length}):`,
+              `ORDERED DISH STATUS (${allOrderedLines.length}):`,
+            )}
+          </Text>
 
-            <View style={styles.progressContainer}>
-              {steps.map((step, index) => {
-                const StepIcon = step.icon
-                const done = currentRank >= index
-
-                return (
-                  <View key={step.label} style={styles.progressStep}>
+          <View style={styles.itemsStack}>
+            {allOrderedLines.map((line) => {
+              const badge = renderItemStatusBadge(line.itemStatus)
+              return (
+                <View key={line.id} style={styles.dishStatusCard}>
+                  <View style={styles.dishStatusRow}>
+                    <View style={styles.dishStatusLeft}>
+                      <Text style={styles.dishStatusName}>
+                        {line.quantity}× {line.dishName}
+                      </Text>
+                      <Text style={styles.dishStatusOrderCode}>
+                        {line.orderCode} • {formatCustomerUSD(line.unitPrice * line.quantity)}
+                      </Text>
+                    </View>
                     <View
                       style={[
-                        styles.progressIcon,
-                        done
-                          ? styles.progressIconActive
-                          : styles.progressIconInactive,
+                        styles.statusBadge,
+                        { backgroundColor: badge.bg, borderColor: badge.border },
                       ]}
                     >
-                      <StepIcon
-                        size={19}
-                        color={done ? '#FFFFFF' : '#A8A29E'}
-                      />
+                      <Text style={[styles.statusBadgeText, { color: badge.text }]}>
+                        {badge.label}
+                      </Text>
                     </View>
+                  </View>
 
-                    <Text
-                      style={[
-                        styles.progressLabel,
-                        done && styles.progressLabelActive,
-                      ]}
-                    >
-                      {t(
-                        index === 0
-                          ? 'Đã tiếp nhận'
-                          : index === 1
-                            ? 'Đang chuẩn bị'
-                            : 'Sẵn sàng phục vụ',
-                        step.label,
-                      )}
+                  {line.itemStatus === 'REJECTED' && (
+                    <View style={styles.rejectionBox}>
+                      <AlertCircle size={14} color={C.red} />
+                      <Text style={styles.rejectionText}>
+                        {t('Lý do từ chối: ', 'Rejection reason: ')}
+                        {line.rejectionReason || t('Món tạm thời không phục vụ', 'Item unavailable')}
+                      </Text>
+                    </View>
+                  )}
+                </View>
+              )
+            })}
+          </View>
+
+          {/* Bottom Summary + Waiter / Payment Action Card */}
+          <View style={styles.summaryCard}>
+            <View style={styles.summaryTotalRow}>
+              <Text style={styles.summaryLabel}>
+                {t(`Tổng tạm tính của ${currentTableNumber}:`, `Subtotal for ${currentTableNumber}:`)}
+              </Text>
+              <Text style={styles.summaryTotalValue}>
+                {formatCustomerUSD(activeSessionSubtotal)}
+              </Text>
+            </View>
+
+            {(waiterCallState || paymentCallState) && (
+              <View style={styles.alertStatusRow}>
+                {waiterCallState && (
+                  <View style={styles.alertChip}>
+                    <Bell size={12} color={C.orange} />
+                    <Text style={styles.alertChipText}>
+                      {waiterCallState.acknowledged
+                        ? t('Nhân viên đã tiếp nhận gọi phục vụ', 'Waiter acknowledged assistance')
+                        : t('Đã gửi yêu cầu gọi nhân viên', 'Waiter requested')}
                     </Text>
                   </View>
+                )}
+                {paymentCallState && (
+                  <View style={[styles.alertChip, styles.alertChipDark]}>
+                    <CreditCard size={12} color={C.ink} />
+                    <Text style={[styles.alertChipText, { color: C.ink }]}>
+                      {paymentCallState.acknowledged
+                        ? t('Đã tiếp nhận yêu cầu thanh toán', 'Payment request acknowledged')
+                        : t('Đã yêu cầu thanh toán tại bàn', 'Payment requested')}
+                    </Text>
+                  </View>
+                )}
+              </View>
+            )}
+
+            <View style={[styles.actionBtnRow, !isWide && styles.actionBtnStack]}>
+              <Pressable
+                style={[
+                  styles.callWaiterBtn,
+                  waiterCallState && {
+                    backgroundColor: waiterCallState.acknowledged ? C.successBg : C.orangeSoft,
+                    borderWidth: 1,
+                    borderColor: waiterCallState.acknowledged ? C.successBorder : C.orangeBorder,
+                  },
+                  callingWaiter && styles.btnDisabled,
+                ]}
+                onPress={handleCallWaiter}
+                disabled={callingWaiter || Boolean(waiterCallState)}
+              >
+                {callingWaiter ? (
+                  <>
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                    <Text style={styles.actionBtnText}>
+                      {t('Đang gửi yêu cầu...', 'Sending request...')}
+                    </Text>
+                  </>
+                ) : waiterCallState ? (
+                  <>
+                    <Check
+                      size={16}
+                      color={waiterCallState.acknowledged ? C.successText : C.orange}
+                    />
+                    <Text
+                      style={[
+                        styles.actionBtnText,
+                        { color: waiterCallState.acknowledged ? C.successText : C.orange },
+                      ]}
+                    >
+                      {waiterCallState.acknowledged
+                        ? t('Nhân viên đã tiếp nhận', 'Waiter acknowledged')
+                        : t('Đã gọi nhân viên phục vụ', 'Waiter called')}
+                    </Text>
+                  </>
+                ) : (
+                  <>
+                    <Bell size={16} color="#FFFFFF" />
+                    <Text style={styles.actionBtnText}>
+                      {t('Gọi nhân viên phục vụ', 'Call waiter')}
+                    </Text>
+                  </>
+                )}
+              </Pressable>
+
+              <Pressable
+                style={[
+                  styles.callPaymentBtn,
+                  paymentCallState && {
+                    backgroundColor: paymentCallState.acknowledged ? C.successBg : '#262626',
+                    borderWidth: 1,
+                    borderColor: paymentCallState.acknowledged ? C.successBorder : '#404040',
+                  },
+                  callingPayment && styles.btnDisabled,
+                ]}
+                onPress={handleCallPayment}
+                disabled={callingPayment || Boolean(paymentCallState)}
+              >
+                {callingPayment ? (
+                  <>
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                    <Text style={styles.actionBtnText}>
+                      {t('Đang gửi yêu cầu...', 'Sending request...')}
+                    </Text>
+                  </>
+                ) : paymentCallState ? (
+                  <>
+                    <Check
+                      size={16}
+                      color={paymentCallState.acknowledged ? C.successText : '#FFFFFF'}
+                    />
+                    <Text
+                      style={[
+                        styles.actionBtnText,
+                        paymentCallState.acknowledged ? { color: C.successText } : undefined,
+                      ]}
+                    >
+                      {paymentCallState.acknowledged
+                        ? t('Đã tiếp nhận thanh toán', 'Payment acknowledged')
+                        : t('Đã yêu cầu thanh toán', 'Payment requested')}
+                    </Text>
+                  </>
+                ) : (
+                  <>
+                    <CreditCard size={16} color="#FFFFFF" />
+                    <Text style={styles.actionBtnText}>
+                      {t('Yêu cầu thanh toán', 'Request payment')}
+                    </Text>
+                  </>
+                )}
+              </Pressable>
+            </View>
+          </View>
+        </ScrollView>
+      ) : (
+        /* Table List View (Danh sách bàn -> Chọn bàn -> Quay về Menu) */
+        <ScrollView style={styles.scroll} contentContainerStyle={styles.tablesContainer}>
+          <View style={styles.tablesHeaderRow}>
+            <View>
+              <Text style={styles.tablesHeroTitle}>
+                {t('Chọn bàn để bắt đầu gọi món', 'Select a table to start ordering')}
+              </Text>
+              <Text style={styles.tablesHeroSub}>
+                {t(
+                  'Chọn một bàn đang trống bên dưới. Bàn đang có khách sẽ được khóa để tránh trùng bàn.',
+                  'Pick an available table below. Occupied tables are disabled to prevent conflicts.',
+                )}
+              </Text>
+            </View>
+            <Pressable
+              style={styles.refreshBtn}
+              onPress={() => tablesQuery.refetch()}
+            >
+              <RefreshCw size={15} color={C.ink} />
+              <Text style={styles.refreshBtnText}>{t('Làm mới', 'Refresh')}</Text>
+            </Pressable>
+          </View>
+
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.catRow}
+          >
+            <Pressable
+              style={[styles.catChip, selectedFloor === 'ALL' && styles.catChipActive]}
+              onPress={() => setSelectedFloor('ALL')}
+            >
+              <Text
+                style={[
+                  styles.catChipText,
+                  selectedFloor === 'ALL' && styles.catChipTextActive,
+                ]}
+              >
+                {t(`Tất cả (${tables.length})`, `All (${tables.length})`)}
+              </Text>
+            </Pressable>
+            {floors.map((fl) => {
+              const count = tables.filter((tb) => tb.floor === fl).length
+              return (
+                <Pressable
+                  key={fl}
+                  style={[styles.catChip, selectedFloor === fl && styles.catChipActive]}
+                  onPress={() => setSelectedFloor(fl)}
+                >
+                  <Text
+                    style={[
+                      styles.catChipText,
+                      selectedFloor === fl && styles.catChipTextActive,
+                    ]}
+                  >
+                    {t(`Tầng ${fl} (${count})`, `Floor ${fl} (${count})`)}
+                  </Text>
+                </Pressable>
+              )
+            })}
+          </ScrollView>
+
+          {tablesQuery.isLoading ? (
+            <View style={styles.center}>
+              <ActivityIndicator size="large" color={C.orange} />
+              <Text style={styles.mutedText}>{t('Đang tải sơ đồ bàn...', 'Loading tables...')}</Text>
+            </View>
+          ) : tablesQuery.isError ? (
+            <View style={styles.card}>
+              <Text style={styles.rejectionText}>
+                {t('Không thể tải danh sách bàn từ máy chủ.', 'Could not load tables from server.')}
+              </Text>
+            </View>
+          ) : (
+            <View style={styles.tableGrid}>
+              {filteredTables.map((tb) => {
+                const st = renderTableStatusLabel(tb)
+                const clickable = tb.status === 'AVAILABLE' || Boolean(tb.isOwnActiveSession)
+                return (
+                  <Pressable
+                    key={tb.id}
+                    disabled={!clickable}
+                    onPress={() => handleSelectTable(tb)}
+                    style={[
+                      styles.tableCard,
+                      !clickable && styles.tableCardDisabled,
+                      tb.isOwnActiveSession && styles.tableCardOwn,
+                    ]}
+                  >
+                    <View style={styles.tableCardTop}>
+                      <Text
+                        style={[
+                          styles.tableCardNumber,
+                          !clickable && { color: C.disabledText },
+                        ]}
+                      >
+                        {tb.tableNumber}
+                      </Text>
+                      <View
+                        style={[
+                          styles.tableStatusBadge,
+                          { backgroundColor: st.bg, borderColor: st.border },
+                        ]}
+                      >
+                        <Text style={[styles.tableStatusText, { color: st.color }]}>
+                          {st.label}
+                        </Text>
+                      </View>
+                    </View>
+                    <Text style={styles.tableCardMeta}>
+                      {t(`Tầng ${tb.floor}`, `Floor ${tb.floor}`)} • {tb.capacity}{' '}
+                      {t('chỗ ngồi', 'seats')}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.tableCardAction,
+                        !clickable && { color: C.disabledText },
+                      ]}
+                    >
+                      {tb.isOwnActiveSession
+                        ? t('Xem đơn đang phục vụ →', 'View active order →')
+                        : tb.status === 'AVAILABLE'
+                          ? t('Nhấn để chọn bàn & gọi món →', 'Tap to choose table →')
+                          : t('Hiện không thể chọn', 'Unavailable')}
+                    </Text>
+                  </Pressable>
                 )
               })}
             </View>
-          </View>
-        )}
-
-        {/* Cancelled order */}
-        {orderStatus === 'CANCELLED' && order && (
-          <View style={styles.cancelledBox}>
-            <AlertCircle size={21} color="#DC2626" />
-            <Text style={styles.cancelledText}>
-              {t('Đơn hàng đã bị hủy.', 'This order has been cancelled.')}
-            </Text>
-          </View>
-        )}
-
-        {/* Order items */}
-        {order && (
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>
-              {t('Các món trong đơn hàng', 'Items in this order')}
-            </Text>
-
-            {orderItems.length > 0 ? (
-              orderItems.map((item: any) => (
-                <View key={item.id} style={styles.orderItem}>
-                  <View style={styles.itemInfo}>
-                    <Text style={styles.itemName}>
-                      {item.quantity} × {item.menuItem?.name ?? 'Unknown item'}
-                    </Text>
-                  </View>
-
-                  <View style={styles.itemStatusBadge}>
-                    <Text style={styles.itemStatusText}>
-                      {getStatusLabel(item.itemStatus)}
-                    </Text>
-                  </View>
-                </View>
-              ))
-            ) : (
-              <Text style={styles.mutedText}>
-                {t(
-                  'Các món trong đơn hàng sẽ hiển thị tại đây.',
-                  'Order items will appear here.',
-                )}
-              </Text>
-            )}
-          </View>
-        )}
-
-        {/* Total */}
-        {order && (
-          <View style={styles.totalSection}>
-            <View style={styles.totalLabel}>
-              <Clock size={17} color="#78716C" />
-              <Text style={styles.totalLabelText}>
-                {t('Tổng đơn hàng', 'Order total')}
-              </Text>
-            </View>
-
-            <Text style={styles.totalAmount}>
-              {formatMoney(order.totalAmount)}
-            </Text>
-          </View>
-        )}
-
-        {/* Demo Receipt & QR */}
-        {order && (
-          <View style={styles.demoReceiptSection}>
-            <View style={styles.paymentStatusRow}>
-              <Text style={styles.paymentStatusLabel}>
-                {t('Trạng thái thanh toán:', 'Payment status:')}
-              </Text>
-              <Text style={styles.paymentStatusUnpaid}>
-                {t('Chưa xác nhận thanh toán (Thanh toán tại quầy)', 'Unpaid (Pay with cashier)')}
-              </Text>
-            </View>
-            <DemoQrCard
-              kind="ORDER"
-              referenceCode={order.orderCode || String(order.id).slice(0, 8).toUpperCase()}
-              totalFormatted={formatMoney(order.totalAmount)}
-              paymentStatus="UNPAID"
-            />
-          </View>
-        )}
-
-        {/* Looking for order */}
-        {orderId && !order && !isLoading && !isError && (
-          <Text style={styles.lookupText}>
-            {t('Đang tìm đơn hàng', 'Looking for order')} {orderId}.
-          </Text>
-        )}
-
-        {/* Actions */}
-        {order && (order as any).sessionId && orderStatus !== 'COMPLETED' && orderStatus !== 'CANCELLED' && (
-          <View style={{ marginTop: 10, marginBottom: 6 }}>
-            {paymentRequested ? (
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, padding: 14, borderRadius: 12, backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#BBF7D0' }}>
-                <CheckCircle2 size={18} color="#15803D" />
-                <Text style={{ flex: 1, fontSize: 13, fontWeight: '700', color: '#15803D' }}>
-                  {t('Đã gửi yêu cầu thanh toán đến Thu ngân! Vui lòng đợi trong giây lát.', 'Payment request sent to Cashier! Please wait a moment.')}
-                </Text>
-              </View>
-            ) : (
-              <Pressable
-                onPress={() => paymentMutation.mutate((order as any).sessionId)}
-                disabled={paymentMutation.isPending}
-                style={({ pressed }) => [
-                  {
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 8,
-                    paddingVertical: 14,
-                    borderRadius: 12,
-                    backgroundColor: '#1C1917',
-                    opacity: paymentMutation.isPending ? 0.6 : pressed ? 0.9 : 1,
-                  },
-                ]}
-              >
-                <CreditCard size={18} color="#FFFFFF" />
-                <Text style={{ fontSize: 14, fontWeight: '800', color: '#FFFFFF' }}>
-                  {paymentMutation.isPending
-                    ? t('Đang gửi yêu cầu...', 'Sending request...')
-                    : t('Yêu cầu thanh toán', 'Request Payment')}
-                </Text>
-              </Pressable>
-            )}
-          </View>
-        )}
-
-        <View style={styles.actions}>
-          <Pressable
-            onPress={handleAddMore}
-            style={({ pressed }) => [
-              styles.addMoreButton,
-              pressed && styles.pressedButton,
-            ]}
-          >
-            <Text style={styles.addMoreText}>
-              {t('Gọi thêm món', 'Add more dishes')}
-            </Text>
-          </Pressable>
-
-          <Pressable
-            onPress={refreshOrder}
-            style={({ pressed }) => [
-              styles.refreshButton,
-              pressed && styles.pressedButton,
-            ]}
-            accessibilityRole="button"
-            accessibilityLabel="Refresh order"
-          >
-            <RefreshCw size={19} color="#44403C" />
-          </Pressable>
-        </View>
-
-        <Text style={styles.autoRefreshText}>
-          {t(
-            'Trạng thái đơn hàng được tự động cập nhật.',
-            'Order status updates automatically.',
           )}
-        </Text>
-      </View>
-    </ScrollView>
+        </ScrollView>
+      )}
+    </View>
   )
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: '#FFFAF2',
-  },
-  content: {
-    flexGrow: 1,
-    padding: 16,
-    justifyContent: 'center',
-  },
-  container: {
-    width: '100%',
-    maxWidth: 600,
-    alignSelf: 'center',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: '#F5F5F4',
-    padding: 20,
-    gap: 24,
-    elevation: 2,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-  },
-  header: {
-    alignItems: 'center',
-    gap: 8,
-  },
-  headerIcon: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: '#FFF7ED',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 4,
-  },
-  title: {
-    fontSize: 25,
-    fontWeight: '800',
-    color: '#292524',
-  },
-  orderCode: {
-    fontSize: 12,
-    color: '#78716C',
-  },
-  statusBadge: {
-    backgroundColor: '#FFF7ED',
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 20,
-    marginTop: 4,
-  },
-  statusText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#EA580C',
-  },
-  warningBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    padding: 14,
-    borderRadius: 12,
-    backgroundColor: '#FFFBEB',
-  },
-  warningText: {
-    flex: 1,
-    color: '#92400E',
-    fontSize: 13,
-    lineHeight: 20,
-  },
-  centerState: {
-    alignItems: 'center',
-    gap: 12,
-    paddingVertical: 24,
-  },
-  mutedText: {
-    color: '#78716C',
-    fontSize: 13,
-    lineHeight: 20,
-  },
-  errorBox: {
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: '#FEF2F2',
-    borderRadius: 12,
-    padding: 16,
-  },
-  errorText: {
-    color: '#B91C1C',
-    fontSize: 13,
-    textAlign: 'center',
-  },
-  retryButton: {
-    paddingVertical: 8,
+  root: { flex: 1, backgroundColor: C.bg },
+  flex1: { flex: 1 },
+  scroll: { flex: 1 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28, gap: 10 },
+  mutedText: { fontSize: 13, color: C.muted },
+
+  // Top Header matching Reference Image 1 layout + ROMS Black/Orange/White
+  topHeader: {
+    backgroundColor: C.headerBg,
+    borderBottomWidth: 1,
+    borderBottomColor: C.headerBorder,
+    paddingVertical: 10,
     paddingHorizontal: 16,
   },
-  retryText: {
-    color: '#B91C1C',
-    fontWeight: '700',
-    textDecorationLine: 'underline',
-  },
-  progressSection: {
-    gap: 18,
-  },
-  sectionTitle: {
-    color: '#292524',
-    fontSize: 15,
-    fontWeight: '800',
-  },
-  progressContainer: {
+  topHeaderInner: {
+    maxWidth: 1200,
+    width: '100%',
+    alignSelf: 'center',
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: 4,
-  },
-  progressStep: {
-    flex: 1,
     alignItems: 'center',
-    gap: 9,
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 10,
   },
-  progressIcon: {
+  brandBtn: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  brandIconBox: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    backgroundColor: C.orange,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  brandText: { fontSize: 17, fontWeight: '900', color: '#FFFFFF', letterSpacing: 0.6 },
+  headerRightCluster: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
+  rolePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#292524',
+    borderColor: C.orange,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  rolePillText: { fontSize: 12, fontWeight: '700', color: '#FFFFFF' },
+  headerPillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: C.headerPillBg,
+    borderColor: C.headerBorder,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    maxWidth: 160,
+  },
+  headerPillText: { fontSize: 12, fontWeight: '700', color: '#F5F5F4' },
+  logoutPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#2A1818',
+    borderColor: '#7F1D1D',
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  logoutPillText: { fontSize: 12, fontWeight: '700', color: '#FECACA' },
+
+  feedbackWrap: { maxWidth: 1120, width: '100%', alignSelf: 'center', paddingHorizontal: 16, paddingTop: 12 },
+  feedbackBanner: { borderRadius: 10, padding: 12, borderWidth: 1 },
+  feedbackOk: { backgroundColor: C.successBg, borderColor: C.successBorder },
+  feedbackErr: { backgroundColor: C.redSoft, borderColor: C.redBorder },
+  feedbackText: { fontSize: 13, fontWeight: '700' },
+
+  // Tracking view (Reference Image 1)
+  trackingContainer: {
+    maxWidth: 1120,
+    width: '100%',
+    alignSelf: 'center',
+    padding: 16,
+    gap: 16,
+    paddingBottom: 32,
+  },
+  tableTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  tableHeroTitle: { fontSize: 22, fontWeight: '900', color: C.ink },
+  tableHeroOrderCode: { fontSize: 13, color: C.muted, marginTop: 2 },
+  topActionRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  refreshIconBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    backgroundColor: C.surface,
+    borderWidth: 1,
+    borderColor: C.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addMoreBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: C.orange,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 10,
+  },
+  addMoreBtnText: { fontSize: 13, fontWeight: '800', color: '#FFFFFF' },
+
+  card: {
+    backgroundColor: C.surface,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: C.border,
+    padding: 18,
+    gap: 14,
+  },
+  progressHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  progressTitle: { fontSize: 12, fontWeight: '800', color: C.ink, letterSpacing: 0.4 },
+  progressStatusLabel: { fontSize: 13, fontWeight: '700', color: C.orange },
+  stepperRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 6,
+  },
+  stepItem: { alignItems: 'center', gap: 6, minWidth: 72 },
+  stepCircle: {
     width: 42,
     height: 42,
     borderRadius: 21,
+    borderWidth: 1.5,
+    borderColor: C.border,
+    backgroundColor: C.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  progressIconActive: {
-    backgroundColor: '#F97316',
+  stepCircleDone: {
+    borderColor: C.orangeBorder,
+    backgroundColor: C.orangeSoft,
   },
-  progressIconInactive: {
-    backgroundColor: '#F5F5F4',
-  },
-  progressLabel: {
-    fontSize: 10,
-    color: '#78716C',
-    textAlign: 'center',
-    lineHeight: 15,
-  },
-  progressLabelActive: {
-    color: '#44403C',
-    fontWeight: '700',
-  },
-  section: {
-    borderTopWidth: 1,
-    borderTopColor: '#F5F5F4',
-    paddingTop: 20,
-    gap: 14,
-  },
-  orderItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-  },
-  itemInfo: {
-    flex: 1,
-  },
-  itemName: {
-    color: '#44403C',
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  itemStatusBadge: {
-    backgroundColor: '#FFF7ED',
-    borderRadius: 20,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-  },
-  itemStatusText: {
-    color: '#C2410C',
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  totalSection: {
-    borderTopWidth: 1,
-    borderTopColor: '#F5F5F4',
-    paddingTop: 18,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  totalLabel: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  totalLabelText: {
-    color: '#78716C',
-    fontSize: 13,
-  },
-  totalAmount: {
-    color: '#292524',
-    fontSize: 19,
-    fontWeight: '800',
-  },
-  demoReceiptSection: {
-    gap: 10,
-  },
-  paymentStatusRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: 8,
-    padding: 12,
+  stepLabel: { fontSize: 12, fontWeight: '600', color: C.muted },
+  stepLabelActive: { color: C.ink, fontWeight: '800' },
+  stepConnector: { flex: 1, height: 2, backgroundColor: C.border, marginBottom: 20 },
+  stepConnectorActive: { backgroundColor: C.orange },
+
+  sectionHeading: { fontSize: 12, fontWeight: '800', color: C.ink, letterSpacing: 0.4, marginTop: 2 },
+  itemsStack: { gap: 10 },
+  dishStatusCard: {
+    backgroundColor: C.surface,
     borderRadius: 12,
-    backgroundColor: '#FEF2F2',
     borderWidth: 1,
-    borderColor: '#FECACA',
+    borderColor: C.border,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    gap: 8,
   },
-  paymentStatusLabel: {
-    color: '#78716C',
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  paymentStatusUnpaid: {
-    flex: 1,
-    textAlign: 'right',
-    color: '#B91C1C',
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  cancelledBox: {
+  dishStatusRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    padding: 14,
-    borderRadius: 12,
-    backgroundColor: '#FEF2F2',
+    justifyContent: 'space-between',
+    gap: 12,
   },
-  cancelledText: {
-    color: '#B91C1C',
-    fontSize: 13,
-    fontWeight: '600',
+  dishStatusLeft: { flex: 1, gap: 2 },
+  dishStatusName: { fontSize: 15, fontWeight: '800', color: C.ink },
+  dishStatusOrderCode: { fontSize: 12, color: C.muted },
+  statusBadge: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 8,
+    borderWidth: 1,
   },
-  lookupText: {
-    color: '#A8A29E',
-    fontSize: 12,
-    textAlign: 'center',
-  },
-  actions: {
+  statusBadgeText: { fontSize: 12, fontWeight: '800' },
+  rejectionBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 6,
+    backgroundColor: C.redSoft,
+    borderColor: C.redBorder,
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
   },
-  addMoreButton: {
-    flex: 1,
-    height: 48,
-    borderRadius: 12,
-    backgroundColor: '#F97316',
+  rejectionText: { flex: 1, fontSize: 12, fontWeight: '700', color: C.red },
+
+  summaryCard: {
+    backgroundColor: C.surface,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: C.border,
+    padding: 18,
+    gap: 14,
+    marginTop: 4,
+  },
+  summaryTotalRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'space-between',
   },
-  addMoreText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '800',
+  summaryLabel: { fontSize: 14, color: C.muted, fontWeight: '600' },
+  summaryTotalValue: { fontSize: 20, fontWeight: '900', color: C.orange },
+  alertStatusRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  alertChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: C.orangeSoft,
+    borderColor: C.orangeBorder,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
   },
-  disabledButton: {
-    opacity: 0.5,
-  },
-  refreshButton: {
-    width: 48,
-    height: 48,
-    borderRadius: 12,
+  alertChipDark: {
     backgroundColor: '#F5F5F4',
+    borderColor: C.border,
+  },
+  alertChipText: { fontSize: 11, fontWeight: '700', color: C.orange },
+  actionBtnRow: { flexDirection: 'row', gap: 12 },
+  actionBtnStack: { flexDirection: 'column' },
+  callWaiterBtn: {
+    flex: 1,
+    backgroundColor: C.orange,
+    borderRadius: 10,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  callPaymentBtn: {
+    flex: 1,
+    backgroundColor: C.ink,
+    borderRadius: 10,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  actionBtnText: { fontSize: 14, fontWeight: '800', color: '#FFFFFF' },
+  btnDisabled: { opacity: 0.5 },
+
+  // Table Picker View
+  tablesContainer: { maxWidth: 1120, width: '100%', alignSelf: 'center', padding: 16, gap: 14, paddingBottom: 32 },
+  tablesHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  tablesHeroTitle: { fontSize: 20, fontWeight: '900', color: C.ink },
+  tablesHeroSub: { fontSize: 13, color: C.muted, marginTop: 3 },
+  refreshBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: C.surface,
+    borderWidth: 1,
+    borderColor: C.border,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+  },
+  refreshBtnText: { fontSize: 12, fontWeight: '700', color: C.ink },
+  tableGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 12,
+  },
+  tableCard: {
+    width: '31.5%',
+    minWidth: 190,
+    flexGrow: 1,
+    backgroundColor: C.surface,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: C.border,
+    padding: 14,
+    gap: 8,
+  },
+  tableCardOwn: { borderColor: C.orange, borderWidth: 1.5 },
+  tableCardDisabled: { backgroundColor: C.disabledBg, opacity: 0.72 },
+  tableCardTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
+  tableCardNumber: { fontSize: 18, fontWeight: '900', color: C.ink },
+  tableStatusBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, borderWidth: 1 },
+  tableStatusText: { fontSize: 11, fontWeight: '800' },
+  tableCardMeta: { fontSize: 12, color: C.muted, fontWeight: '600' },
+  tableCardAction: { fontSize: 12, fontWeight: '800', color: C.orange, marginTop: 2 },
+
+  // Menu Builder View
+  menuContainer: { maxWidth: 1120, width: '100%', alignSelf: 'center', padding: 16, gap: 12, paddingBottom: 110 },
+  menuHeaderBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  backPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: C.surface,
+    borderWidth: 1,
+    borderColor: C.border,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+  },
+  backPillText: { fontSize: 13, fontWeight: '700', color: C.ink },
+  selectedTablePill: {
+    backgroundColor: C.ink,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+  },
+  selectedTablePillText: { fontSize: 12, fontWeight: '800', color: '#FFFFFF' },
+  searchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: C.surface,
+    borderWidth: 1,
+    borderColor: C.border,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  searchInput: { flex: 1, fontSize: 14, color: C.ink },
+  catRow: { gap: 8, paddingVertical: 4 },
+  catChip: {
+    backgroundColor: C.surface,
+    borderWidth: 1,
+    borderColor: C.border,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 999,
+  },
+  catChipActive: { backgroundColor: C.ink, borderColor: C.ink },
+  catChipText: { fontSize: 12, fontWeight: '700', color: C.ink },
+  catChipTextActive: { color: '#FFFFFF' },
+  menuGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  menuCard: {
+    width: '48.8%',
+    minWidth: 260,
+    flexGrow: 1,
+    backgroundColor: C.surface,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: C.border,
+    padding: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  menuCardDisabled: { backgroundColor: C.disabledBg, opacity: 0.7 },
+  menuCardInfo: { flex: 1, gap: 3 },
+  menuCardName: { fontSize: 15, fontWeight: '800', color: C.ink },
+  menuCardCat: { fontSize: 11, color: C.muted },
+  menuCardPrice: { fontSize: 14, fontWeight: '800', color: C.orange, marginTop: 2 },
+  soldOutBadge: {
+    backgroundColor: C.redSoft,
+    borderColor: C.redBorder,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+  },
+  soldOutText: { fontSize: 11, fontWeight: '800', color: C.red },
+  addDishBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: C.orange,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 8,
+  },
+  addDishBtnText: { fontSize: 12, fontWeight: '800', color: '#FFFFFF' },
+  qtyControl: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  qtyBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: C.border,
+    backgroundColor: '#FAFAFA',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  pressedButton: {
-    opacity: 0.7,
+  qtyValue: { fontSize: 14, fontWeight: '800', color: C.ink, minWidth: 18, textAlign: 'center' },
+  bottomSubmitBar: {
+    backgroundColor: C.surface,
+    borderTopWidth: 1,
+    borderTopColor: C.border,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
   },
-  autoRefreshText: {
-    color: '#A8A29E',
-    fontSize: 11,
-    textAlign: 'center',
+  bottomSubmitInner: {
+    maxWidth: 1120,
+    width: '100%',
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
   },
+  bottomBarMeta: { fontSize: 12, color: C.muted, fontWeight: '600' },
+  bottomBarTotal: { fontSize: 18, fontWeight: '900', color: C.ink },
+  submitKitchenBtn: {
+    backgroundColor: C.orange,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    borderRadius: 10,
+  },
+  submitKitchenBtnText: { fontSize: 14, fontWeight: '800', color: '#FFFFFF' },
 })

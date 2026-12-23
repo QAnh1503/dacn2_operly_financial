@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Optional,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -15,6 +16,7 @@ import { RequirePermissions } from '../../auth/decorators/permissions.decorator.
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard.js';
 import { PermissionGuard } from '../../auth/guards/permission.guard.js';
 import { Numeric } from '../numeric.js';
+import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import { CatalogService } from './catalog.service.js';
 import {
   CatalogQueryDto,
@@ -71,7 +73,10 @@ export class KitchenCatalogController {
 @UseGuards(JwtAuthGuard, PermissionGuard)
 @Controller('api/v1/catalog/manage')
 export class StaffCatalogController {
-  constructor(private readonly catalog: CatalogService) {}
+  constructor(
+    private readonly catalog: CatalogService,
+    @Optional() private readonly realtime?: RealtimeGateway,
+  ) {}
 
   @Get('categories')
   @RequirePermissions('MENU_MANAGE')
@@ -117,11 +122,17 @@ export class StaffCatalogController {
 
   @Patch('menu-items/:id/availability')
   @RequirePermissions('MENU_AVAILABILITY_MANAGE')
-  setAvailability(
+  async setAvailability(
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: SetAvailabilityDto,
   ) {
-    return this.catalog.setAvailability(id, dto.isAvailable);
+    const updated = await this.catalog.setAvailability(id, dto.isAvailable);
+    this.realtime?.emitMenuAvailabilityUpdated({
+      menuItemId: updated.id,
+      isAvailable: updated.isAvailable,
+      name: updated.name,
+    });
+    return updated;
   }
 
   @Delete('menu-items/:id')

@@ -47,6 +47,8 @@ export default function CartScreen() {
 
   const {
     items,
+    selectedDineInTable,
+    setSelectedDineInTable,
     updateQuantity,
     removeItem,
     clearCart,
@@ -61,16 +63,20 @@ export default function CartScreen() {
     queryFn: orderService.getCustomerTables,
   })
   const customerTables = useMemo(
-    () => (Array.isArray(tablesQuery.data) ? tablesQuery.data : []).filter((tb: any) => tb.status === 'AVAILABLE' || tb.status === 'OCCUPIED'),
+    () => (Array.isArray(tablesQuery.data) ? tablesQuery.data : []),
     [tablesQuery.data],
   )
 
-  // Lấy tableId được truyền từ màn hình QR / bàn ăn.
+  // Lấy tableId được truyền từ màn hình bàn ăn / store.
   const tableId = route.params?.tableId
   const qrToken = route.params?.qrToken
+  const effectiveTableId =
+    selectedTableId ??
+    selectedDineInTable?.id ??
+    (tableId && tableId !== 'demo' ? String(tableId) : null)
 
-  // Khách đặt món trước và khách gọi món tại bàn.
-  const isDineIn = Boolean(qrToken || (tableId && tableId !== 'demo'))
+  // Khách đặt món trước và khách gọi món tại bàn (chỉ auto-QR nếu có qrToken).
+  const isDineIn = Boolean(qrToken)
 
   // Tính tiền.
   const subtotal = useMemo(
@@ -153,15 +159,20 @@ export default function CartScreen() {
 
   const handleDineInAtTable = async () => {
     if (items.length === 0 || isSubmitting) return
-    if (!selectedTableId) {
-      setSubmitError(t('Vui lòng chọn bàn bạn đang ngồi trước khi gọi món.', 'Please select the table you are seated at first.'))
+    if (!effectiveTableId) {
+      setSubmitError(t('Vui lòng chọn bàn trống ở mục Đơn tại bàn trước khi gửi đơn.', 'Please select an available table first before sending a dine-in order.'))
       return
     }
     setSubmitError('')
     try {
       setIsSubmitting(true)
+      const sessionId =
+        selectedDineInTable?.id === effectiveTableId
+          ? selectedDineInTable?.sessionId ?? undefined
+          : undefined
       const order = await orderService.createCustomerDineInOrder({
-        tableId: selectedTableId,
+        tableId: effectiveTableId,
+        ...(sessionId ? { sessionId } : {}),
         items: items.map(({ menuItem, quantity }) => ({
           menuItemId: menuItem.id,
           quantity,
@@ -169,7 +180,7 @@ export default function CartScreen() {
       })
       clearCart()
       navigation.navigate(ROUTES.CLIENT.ORDER_STATUS, {
-        tableId: selectedTableId,
+        tableId: effectiveTableId,
         orderId: order.id,
       })
     } catch (error: any) {
@@ -431,11 +442,20 @@ export default function CartScreen() {
             {/* DINE-IN TABLE PICKER */}
             {!isDineIn && (
               <View style={{ marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: '#F5F5F4' }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 }}>
-                  <MapPin size={15} color="#EA580C" />
-                  <Text style={{ fontSize: 13, fontWeight: '700', color: '#292524' }}>
-                    {t('Chọn bàn nếu bạn đang ngồi tại nhà hàng:', 'Select your table if dining in:')}
-                  </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <MapPin size={15} color="#EA580C" />
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: '#292524' }}>
+                      {effectiveTableId && selectedDineInTable?.id === effectiveTableId
+                        ? t(`Bàn đã chọn: ${selectedDineInTable.tableNumber}`, `Selected table: ${selectedDineInTable.tableNumber}`)
+                        : t('Chọn bàn nếu bạn gọi món tại quán:', 'Select an available table for dine-in:')}
+                    </Text>
+                  </View>
+                  <Pressable onPress={() => navigation.navigate(ROUTES.CLIENT.ORDER_STATUS, { pickTable: true })}>
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: '#EA580C' }}>
+                      {t('Xem sơ đồ bàn', 'View table map')}
+                    </Text>
+                  </Pressable>
                 </View>
 
                 {tablesQuery.isLoading ? (
@@ -447,22 +467,34 @@ export default function CartScreen() {
                 ) : (
                   <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: 10 }}>
                     {customerTables.map((tb: any) => {
-                      const active = selectedTableId === tb.id
+                      const selectable = tb.status === 'AVAILABLE' || Boolean(tb.isOwnActiveSession)
+                      const active = effectiveTableId === tb.id
                       return (
                         <Pressable
                           key={tb.id}
-                          onPress={() => setSelectedTableId(tb.id)}
+                          disabled={!selectable}
+                          onPress={() => {
+                            setSelectedTableId(tb.id)
+                            setSelectedDineInTable({
+                              id: tb.id,
+                              tableNumber: tb.tableNumber,
+                              floor: tb.floor,
+                              sessionId: tb.isOwnActiveSession ? tb.diningSessions?.[0]?.id ?? null : null,
+                            })
+                          }}
                           style={{
                             paddingHorizontal: 12,
                             paddingVertical: 8,
                             borderRadius: 10,
                             borderWidth: 1,
                             borderColor: active ? '#F97316' : '#E7E5E4',
-                            backgroundColor: active ? '#FFF7ED' : '#FFFFFF',
+                            backgroundColor: !selectable ? '#F3F4F6' : active ? '#FFF7ED' : '#FFFFFF',
+                            opacity: selectable ? 1 : 0.6,
                           }}
                         >
-                          <Text style={{ fontSize: 12, fontWeight: '700', color: active ? '#EA580C' : '#44403C' }}>
+                          <Text style={{ fontSize: 12, fontWeight: '700', color: !selectable ? '#9CA3AF' : active ? '#EA580C' : '#44403C' }}>
                             {t(`Bàn ${tb.tableNumber}`, `Table ${tb.tableNumber}`)} ({tb.capacity} {t('chỗ', 'seats')})
+                            {!selectable ? ` · ${t('Đang bận', 'Busy')}` : ''}
                           </Text>
                         </Pressable>
                       )
@@ -518,16 +550,23 @@ export default function CartScreen() {
 
                 <Pressable
                   onPress={handleDineInAtTable}
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || !effectiveTableId}
                   style={({ pressed }) => [
                     styles.checkoutButton,
-                    { flex: 1, marginTop: 0, backgroundColor: '#1C1917', paddingHorizontal: isCompactMobile ? 8 : 12 },
+                    {
+                      flex: 1,
+                      marginTop: 0,
+                      backgroundColor: effectiveTableId ? '#1C1917' : '#A8A29E',
+                      paddingHorizontal: isCompactMobile ? 8 : 12,
+                    },
                     (pressed || isSubmitting) && styles.checkoutButtonPressed,
                   ]}
                 >
                   <Utensils size={16} color="#FFFFFF" />
                   <Text style={[styles.checkoutText, { fontSize: isCompactMobile ? 12 : 13, textAlign: 'center' }]} numberOfLines={2}>
-                    {t('Gọi món tại bàn', 'Order at Selected Table')}
+                    {isSubmitting
+                      ? t('Đang gửi đơn...', 'Sending...')
+                      : t('Gửi đơn xuống bếp', 'Send Order to Kitchen')}
                   </Text>
                 </Pressable>
               </View>
@@ -537,10 +576,15 @@ export default function CartScreen() {
             {!isDineIn && (
               <Text style={styles.hint}>
                 💡{' '}
-                {t(
-                  'Đang ngồi tại nhà hàng? Vui lòng quét mã QR trên bàn ăn để gọi món trực tiếp.',
-                  'Seated at the restaurant? Please scan the QR code on your table to order directly.',
-                )}
+                {effectiveTableId
+                  ? t(
+                      'Đơn sẽ được gửi thẳng xuống bếp và gắn với bàn bạn đã chọn.',
+                      'Your order will be sent to the kitchen for your selected table.',
+                    )
+                  : t(
+                      'Chọn bàn ở mục Đơn tại bàn hoặc ngay phía trên để gọi món tại quán, hoặc nhấn Đặt bàn trước.',
+                      'Pick a table in My Order or above to dine in, or proceed to reservation pre-order.',
+                    )}
               </Text>
             )}
           </View>

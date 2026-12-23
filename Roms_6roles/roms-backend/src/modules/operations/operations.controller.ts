@@ -29,8 +29,12 @@ import {
   CreateDiningSessionDto,
   CreateStaffOrderDto,
   CreateTableDto,
+  CustomerWaiterCallDto,
+  MergeTablesDto,
   OrderListQueryDto,
   ReassignWaiterDto,
+  SeatPreOrderReservationDto,
+  SplitOrderItemsDto,
   UpdateTableDto,
   UpdateTableStatusDto,
 } from './dto/operations.dto.js';
@@ -103,6 +107,28 @@ export class OperationsController {
     return this.operations.updateTableStatus(id, dto.status, user, dto.expectedUpdatedAt);
   }
 
+  @Post('tables/merge')
+  @HttpCode(200)
+  @UseGuards(RolesGuard)
+  @Roles(RoleName.WAITER, RoleName.MANAGER)
+  @RequirePermissions('TABLE_STATUS_UPDATE')
+  mergeTables(@Body() dto: MergeTablesDto, @CurrentUser() user: AuthenticatedUser) {
+    return this.operations.mergeTables(dto, user);
+  }
+
+  @Post('tables/:id/split-items')
+  @HttpCode(200)
+  @UseGuards(RolesGuard)
+  @Roles(RoleName.WAITER, RoleName.MANAGER)
+  @RequirePermissions('TABLE_STATUS_UPDATE')
+  splitOrderItems(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: SplitOrderItemsDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.operations.splitOrderItems(id, dto, user);
+  }
+
   @Get('sessions')
   @RequirePermissions('SESSION_VIEW')
   listSessions(
@@ -137,6 +163,80 @@ export class OperationsController {
     return this.operations.paymentCalls();
   }
 
+  @Get('cashier/sessions')
+  @UseGuards(RolesGuard)
+  @Roles(RoleName.CASHIER, RoleName.MANAGER)
+  @RequirePermissions('SESSION_VIEW', 'BILL_VIEW')
+  cashierSessions(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('includeClosed') includeClosed?: string,
+  ) {
+    return this.operations.listCashierSessions(user, includeClosed === 'true');
+  }
+
+  @Get('waiter-alerts')
+  @UseGuards(RolesGuard)
+  @Roles(RoleName.WAITER, RoleName.MANAGER)
+  @RequirePermissions('TABLE_VIEW')
+  waiterAlerts(@CurrentUser() user: AuthenticatedUser) {
+    return this.operations.listWaiterAlerts(user);
+  }
+
+  @Get('waiter/upcoming-preorders')
+  @UseGuards(RolesGuard)
+  @Roles(RoleName.WAITER, RoleName.MANAGER)
+  @RequirePermissions('TABLE_VIEW')
+  upcomingPreOrders(@CurrentUser() user: AuthenticatedUser) {
+    return this.operations.listWaiterUpcomingPreOrders(user);
+  }
+
+  @Post('waiter/reservations/:id/seat')
+  @HttpCode(200)
+  @UseGuards(RolesGuard)
+  @Roles(RoleName.WAITER, RoleName.MANAGER)
+  @RequirePermissions('TABLE_STATUS_UPDATE')
+  seatPreOrderReservation(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: SeatPreOrderReservationDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.operations.seatPreOrderReservation(id, dto, user);
+  }
+
+  @Post('waiter/reservations/:id/push-kitchen')
+  @HttpCode(200)
+  @UseGuards(RolesGuard)
+  @Roles(RoleName.WAITER, RoleName.MANAGER)
+  @RequirePermissions('ORDER_CREATE')
+  pushPreOrderToKitchen(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.operations.pushReservationPreOrderToKitchen(id, user);
+  }
+
+  @Get('members/lookup')
+  @UseGuards(RolesGuard)
+  @Roles(RoleName.CASHIER, RoleName.MANAGER, RoleName.WAITER)
+  @RequirePermissions('ORDER_VIEW')
+  lookupMember(
+    @Query('phone') phone: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.operations.lookupMemberByPhone(phone, user);
+  }
+
+  @Patch('waiter-alerts/:id/acknowledge')
+  @UseGuards(RolesGuard)
+  @Roles(RoleName.WAITER, RoleName.MANAGER)
+  @RequirePermissions('TABLE_VIEW')
+  acknowledgeWaiterAlert(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.operations.acknowledgeWaiterAlert(id, user);
+  }
+
   @Post('sessions')
   @RequirePermissions('SESSION_MANAGE')
   createSession(
@@ -159,37 +259,6 @@ export class AssignmentController {
   @RequirePermissions('WAITER_ASSIGNMENT_VIEW')
   list(@CurrentUser() user: AuthenticatedUser) {
     return this.operations.listAssignments(user);
-  }
-
-  @Get('tables')
-  @RequirePermissions('ORDER_CREATE_CUSTOMER')
-  tables() {
-    return this.operations.listCustomerTables();
-  }
-
-  @Get('active')
-  @RequirePermissions('ORDER_CREATE_CUSTOMER')
-  active(
-    @CurrentUser() user: AuthenticatedUser,
-    @Query('tableId', new ParseUUIDPipe({ optional: true })) tableId?: string,
-  ) {
-    return this.operations.listCustomerActiveOrders(user, tableId);
-  }
-
-  @Post('dine-in')
-  @RequirePermissions('ORDER_CREATE_CUSTOMER')
-  createDineIn(@Body() dto: CreateCustomerDineInOrderDto, @CurrentUser() user: AuthenticatedUser) {
-    return this.operations.createCustomerDineInOrder(dto, user);
-  }
-
-  @Post('sessions/:sessionId/payment-call')
-  @HttpCode(200)
-  @RequirePermissions('ORDER_CREATE_CUSTOMER')
-  callPayment(
-    @Param('sessionId', new ParseUUIDPipe()) sessionId: string,
-    @CurrentUser() user: AuthenticatedUser,
-  ) {
-    return this.operations.customerCallForPayment(sessionId, user);
   }
 
   @Post()
@@ -257,59 +326,41 @@ export class OrdersController {
     return this.operations.getOrder(id, user);
   }
 
-  @Get('tables')
-  @RequirePermissions('ORDER_CREATE_CUSTOMER')
-  tables() {
-    return this.operations.listCustomerTables();
-  }
-
-  @Get('active')
-  @RequirePermissions('ORDER_CREATE_CUSTOMER')
-  active(
-    @CurrentUser() user: AuthenticatedUser,
-    @Query('tableId', new ParseUUIDPipe({ optional: true })) tableId?: string,
-  ) {
-    return this.operations.listCustomerActiveOrders(user, tableId);
-  }
-
-  @Post('dine-in')
-  @RequirePermissions('ORDER_CREATE_CUSTOMER')
-  createDineIn(@Body() dto: CreateCustomerDineInOrderDto, @CurrentUser() user: AuthenticatedUser) {
-    return this.operations.createCustomerDineInOrder(dto, user);
-  }
-
-  @Post('sessions/:sessionId/payment-call')
-  @HttpCode(200)
-  @RequirePermissions('ORDER_CREATE_CUSTOMER')
-  callPayment(
-    @Param('sessionId', new ParseUUIDPipe()) sessionId: string,
-    @CurrentUser() user: AuthenticatedUser,
-  ) {
-    return this.operations.customerCallForPayment(sessionId, user);
-  }
-
   @Post()
   @RequirePermissions('ORDER_CREATE')
   create(@Body() dto: CreateStaffOrderDto, @CurrentUser() user: AuthenticatedUser) {
     return this.operations.createStaffOrder(dto, user);
   }
+
+  @Delete(':orderId/items/:itemId')
+  @UseGuards(RolesGuard)
+  @Roles(RoleName.CASHIER, RoleName.WAITER, RoleName.MANAGER)
+  @RequirePermissions('ORDER_VIEW')
+  cancelItem(
+    @Param('orderId', new ParseUUIDPipe()) orderId: string,
+    @Param('itemId', new ParseUUIDPipe()) itemId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.operations.cancelOrderItem(orderId, itemId, user);
+  }
 }
 
 @ApiTags('Customer Orders')
 @ApiBearerAuth('JWT-auth')
-@UseGuards(JwtAuthGuard, PermissionGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, PermissionGuard)
+@Roles(RoleName.CUSTOMER)
 @Controller('api/v1/customer/orders')
 export class CustomerOrdersController {
   constructor(private readonly operations: OperationsService) {}
 
   @Get('tables')
-  @RequirePermissions('ORDER_CREATE_CUSTOMER')
-  tables() {
-    return this.operations.listCustomerTables();
+  @RequirePermissions('MENU_VIEW')
+  tables(@CurrentUser() user: AuthenticatedUser) {
+    return this.operations.listCustomerTables(user);
   }
 
   @Get('active')
-  @RequirePermissions('ORDER_CREATE_CUSTOMER')
+  @RequirePermissions('ORDER_VIEW')
   active(
     @CurrentUser() user: AuthenticatedUser,
     @Query('tableId', new ParseUUIDPipe({ optional: true })) tableId?: string,
@@ -318,14 +369,25 @@ export class CustomerOrdersController {
   }
 
   @Post('dine-in')
-  @RequirePermissions('ORDER_CREATE_CUSTOMER')
+  @RequirePermissions('ORDER_VIEW')
   createDineIn(@Body() dto: CreateCustomerDineInOrderDto, @CurrentUser() user: AuthenticatedUser) {
     return this.operations.createCustomerDineInOrder(dto, user);
   }
 
+  @Post('sessions/:sessionId/waiter-call')
+  @HttpCode(200)
+  @RequirePermissions('ORDER_VIEW')
+  callWaiter(
+    @Param('sessionId', new ParseUUIDPipe()) sessionId: string,
+    @Body() dto: CustomerWaiterCallDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.operations.customerCallWaiter(sessionId, dto, user);
+  }
+
   @Post('sessions/:sessionId/payment-call')
   @HttpCode(200)
-  @RequirePermissions('ORDER_CREATE_CUSTOMER')
+  @RequirePermissions('ORDER_VIEW')
   callPayment(
     @Param('sessionId', new ParseUUIDPipe()) sessionId: string,
     @CurrentUser() user: AuthenticatedUser,

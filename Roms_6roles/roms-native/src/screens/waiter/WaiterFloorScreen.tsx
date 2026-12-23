@@ -7,6 +7,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
   useWindowDimensions,
 } from 'react-native'
@@ -16,17 +17,22 @@ import {
   Bell,
   CalendarClock,
   Check,
+  ChevronDown,
   ClipboardList,
+  GitMerge,
   Globe,
   Layers,
   LogIn,
   LogOut,
   RefreshCw,
+  Split,
+  Users,
   Utensils,
   X,
 } from 'lucide-react-native'
 
 import { useAuth } from '@/hooks/useAuth'
+import { useSocketMultiple } from '@/hooks/useSocket'
 import { useClientLocale } from '@/contexts/ClientLocaleContext'
 import { attendanceService, type MyAttendanceRecord } from '@/services/modules/attendanceService'
 import { orderService } from '@/services/modules/orderService'
@@ -113,6 +119,22 @@ function tableStatusLabel(status: Table['status'], t: (vi: string, en: string) =
     case 'RESERVED': return t('Đã đặt', 'Reserved')
     case 'OCCUPIED': return t('Đang phục vụ', 'Serving')
     case 'CLEANING': return t('Đang dọn', 'Cleaning')
+  }
+}
+
+function orderItemStatusLabel(
+  status: WaiterBoardOrderLine['itemStatus'],
+  t: (vi: string, en: string) => string,
+) {
+  switch (status) {
+    case 'PENDING': return t('Đang chờ', 'Pending')
+    case 'CONFIRMED': return t('Đã xác nhận', 'Confirmed')
+    case 'COOKING': return t('Đang nấu', 'Cooking')
+    case 'READY': return t('Sẵn sàng', 'Ready')
+    case 'SERVED': return t('Đã phục vụ', 'Served')
+    case 'REJECTED': return t('Từ chối', 'Rejected')
+    case 'CANCELLED': return t('Đã hủy', 'Cancelled')
+    default: return status
   }
 }
 
@@ -236,6 +258,21 @@ export default function WaiterFloorScreen() {
 
   const [selectedFloor, setSelectedFloor] = useState<number | null>(null)
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null)
+  const [detailModalOpen, setDetailModalOpen] = useState(false)
+  const [mergeModalOpen, setMergeModalOpen] = useState(false)
+  const [mergeSelectedIds, setMergeSelectedIds] = useState<string[]>([])
+  const [mergePrimaryId, setMergePrimaryId] = useState<string>('')
+  const [mergeDropdownOpen, setMergeDropdownOpen] = useState(false)
+  const [mergeError, setMergeError] = useState<string | null>(null)
+  const [splitModalOpen, setSplitModalOpen] = useState(false)
+  const [splitTargetId, setSplitTargetId] = useState<string>('')
+  const [splitDropdownOpen, setSplitDropdownOpen] = useState(false)
+  const [splitQuantities, setSplitQuantities] = useState<Record<string, string>>({})
+  const [splitError, setSplitError] = useState<string | null>(null)
+  const [seatPreOrderTarget, setSeatPreOrderTarget] = useState<any | null>(null)
+  const [seatSelectedTableIds, setSeatSelectedTableIds] = useState<string[]>([])
+  const [seatPrimaryTableId, setSeatPrimaryTableId] = useState<string>('')
+  const [seatError, setSeatError] = useState<string | null>(null)
   const [alertsVisible, setAlertsVisible] = useState(false)
   const [attendanceConfirm, setAttendanceConfirm] = useState<AttendanceConfirmKind>(null)
   const [actionNotice, setActionNotice] = useState<LocalizedNotice | null>(null)
@@ -261,12 +298,117 @@ export default function WaiterFloorScreen() {
     retry: false,
     refetchInterval: 60_000,
   })
+  const alertsQuery = useQuery({
+    queryKey: ['waiter', 'alerts'],
+    queryFn: orderService.getWaiterAlerts,
+    retry: false,
+    refetchInterval: 10_000,
+  })
+  const upcomingPreOrdersQuery = useQuery({
+    queryKey: ['waiter', 'upcoming-preorders'],
+    queryFn: tableService.getUpcomingPreOrders,
+    retry: false,
+    refetchInterval: 10_000,
+  })
 
   const refresh = () => Promise.all([
     queryClient.invalidateQueries({ queryKey: TABLE_QUERY_KEY }),
     queryClient.invalidateQueries({ queryKey: ORDER_QUERY_KEY }),
     queryClient.invalidateQueries({ queryKey: ATTENDANCE_QUERY_KEY }),
+    queryClient.invalidateQueries({ queryKey: ['waiter', 'alerts'] }),
+    queryClient.invalidateQueries({ queryKey: ['waiter', 'upcoming-preorders'] }),
   ])
+
+  useSocketMultiple([
+    { name: 'tables:updated', handler: () => void refresh() },
+    { name: 'order:new', handler: () => void refresh() },
+    { name: 'order:item-updated', handler: () => void refresh() },
+    { name: 'order:ready', handler: () => void refresh() },
+    { name: 'order:served', handler: () => void refresh() },
+    { name: 'waiter:assistance-requested', handler: () => void refresh() },
+    { name: 'waiter:payment-requested', handler: () => void refresh() },
+    { name: 'waiter:assistance-acknowledged', handler: () => void refresh() },
+    {
+      name: 'waiter:preorder-due',
+      handler: (payload: any) => {
+        void refresh()
+        setActionNotice({
+          vi: `Khách ${payload?.guestName || ''} (${payload?.partySize || ''} khách) đặt bàn có món đặt trước sắp đến giờ. Hãy xếp bàn và đẩy món xuống bếp.`,
+          en: `Pre-order reservation for ${payload?.guestName || 'guest'} (${payload?.partySize || ''} guests) is due. Assign table(s) and push items to kitchen.`,
+        })
+      },
+    },
+    { name: 'connect', handler: () => void refresh() },
+  ])
+
+  const upcomingPreOrders = useMemo(
+    () => (Array.isArray(upcomingPreOrdersQuery.data) ? upcomingPreOrdersQuery.data : []),
+    [upcomingPreOrdersQuery.data],
+  )
+
+  const seatPreOrderMutation = useMutation({
+    mutationFn: ({
+      reservationId,
+      tableIds,
+      primaryTableId,
+      pushToKitchen,
+    }: {
+      reservationId: string
+      tableIds: string[]
+      primaryTableId: string
+      pushToKitchen: boolean
+    }) =>
+      tableService.seatPreOrderReservation(reservationId, {
+        tableIds,
+        primaryTableId,
+        pushToKitchen,
+      }),
+    onSuccess: async (data, vars) => {
+      setSeatPreOrderTarget(null)
+      setSeatError(null)
+      await refresh()
+      setActionNotice({
+        vi: vars.pushToKitchen
+          ? `Đã xếp bàn ${data?.tableNumbers?.join(' + ') || ''} và đẩy món đặt trước xuống bếp.`
+          : `Đã xếp bàn ${data?.tableNumbers?.join(' + ') || ''}. Bấm "Đẩy món xuống bếp" khi sẵn sàng chế biến.`,
+        en: vars.pushToKitchen
+          ? `Seated table(s) ${data?.tableNumbers?.join(' + ') || ''} and pushed pre-order dishes to kitchen.`
+          : `Seated table(s) ${data?.tableNumbers?.join(' + ') || ''}. Tap "Push to Kitchen" when ready.`,
+      })
+    },
+    onError: (error) => {
+      const raw = extractRawErrorMessage(error)
+      setSeatError(raw || t('Không thể xếp bàn cho đơn đặt bàn này.', 'Could not seat this reservation.'))
+    },
+  })
+
+  const pushPreOrderMutation = useMutation({
+    mutationFn: (reservationId: string) => tableService.pushPreOrderToKitchen(reservationId),
+    onSuccess: async () => {
+      await refresh()
+      setActionNotice({
+        vi: 'Đã đẩy toàn bộ món đặt trước xuống bộ phận bếp chế biến.',
+        en: 'Pre-order dishes pushed to kitchen display.',
+      })
+    },
+    onError: (error) => {
+      const raw = extractRawErrorMessage(error)
+      setActionNotice({
+        vi: raw || 'Không thể đẩy món đặt trước xuống bếp.',
+        en: raw || 'Could not push pre-order dishes to kitchen.',
+        failed: true,
+      })
+    },
+  })
+
+  const acknowledgeAlertMutation = useMutation({
+    mutationFn: (alertId: string) => orderService.acknowledgeWaiterAlert(alertId),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['waiter', 'alerts'] })
+    },
+  })
+
+  const waiterAlerts = useMemo(() => (Array.isArray(alertsQuery.data) ? alertsQuery.data : []), [alertsQuery.data])
 
   const serveMutation = useMutation({
     mutationFn: ({ orderId, itemId }: { orderId: string; itemId: string }) =>
@@ -407,7 +549,178 @@ export default function WaiterFloorScreen() {
   const selectedTable = tables.find((table) => table.id === selectedTableId) ?? null
   const selectedSummary = selectedTable ? summarizeWaiterTable(selectedTable, orders) : null
   const selectedSession = selectedSummary?.session ?? null
-  const selectedOrders = selectedSummary?.tableOrders ?? []
+  const selectedOrders = useMemo(
+    () => selectedSummary?.tableOrders ?? [],
+    [selectedSummary],
+  )
+
+  const sessionByTableId = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof summarizeWaiterTable>>()
+    for (const table of tables) {
+      map.set(table.id, summarizeWaiterTable(table, orders))
+    }
+    return map
+  }, [tables, orders])
+
+  const checkTableMergeEligible = (
+    table: Table,
+    summary?: ReturnType<typeof summarizeWaiterTable>,
+  ) => {
+    if (table.status !== 'AVAILABLE' && table.status !== 'OCCUPIED') return false
+    if (summary?.isAwaitingPayment) return false
+    return true
+  }
+  const isTableMergeEligible = (table: Table) =>
+    checkTableMergeEligible(table, sessionByTableId.get(table.id))
+
+  const mergeSelectedTables = useMemo(
+    () => tables.filter((table) => mergeSelectedIds.includes(table.id)),
+    [tables, mergeSelectedIds],
+  )
+  const mergeTotalCapacity = useMemo(
+    () => mergeSelectedTables.reduce((sum, table) => sum + (Number(table.capacity) || 0), 0),
+    [mergeSelectedTables],
+  )
+
+  const splittableSourceLines = useMemo(
+    () =>
+      selectedOrders.flatMap((order) =>
+        order.orderItems
+          .filter((line) => line.itemStatus !== 'REJECTED' && line.quantity > 0)
+          .map((line) => ({ order, line })),
+      ),
+    [selectedOrders],
+  )
+
+  const eligibleSplitTargets = useMemo(
+    () =>
+      tables.filter((table) => {
+        if (!selectedTable || table.id === selectedTable.id) return false
+        return checkTableMergeEligible(table, sessionByTableId.get(table.id))
+      }),
+    [tables, selectedTable, sessionByTableId],
+  )
+
+  const splitParsed = useMemo(() => {
+    const items: { orderItemId: string; quantity: number }[] = []
+    let hasInvalid = false
+    for (const { line } of splittableSourceLines) {
+      const raw = (splitQuantities[line.id] ?? '').trim()
+      if (!raw || raw === '0') continue
+      if (!/^\d+$/.test(raw)) {
+        hasInvalid = true
+        continue
+      }
+      const qty = Number(raw)
+      if (!Number.isInteger(qty) || qty < 1 || qty > line.quantity) {
+        hasInvalid = true
+        continue
+      }
+      items.push({ orderItemId: line.id, quantity: qty })
+    }
+    return { items, hasInvalid }
+  }, [splittableSourceLines, splitQuantities])
+
+  const mergeMutation = useMutation({
+    mutationFn: ({ tableIds, primaryTableId }: { tableIds: string[]; primaryTableId: string }) =>
+      tableService.mergeTables(tableIds, primaryTableId),
+    onSuccess: async (data) => {
+      setMergeModalOpen(false)
+      setMergeDropdownOpen(false)
+      setMergeError(null)
+      if (data?.primaryTableId) {
+        setSelectedTableId(data.primaryTableId)
+      }
+      await refresh()
+      setActionNotice({
+        vi: `Đã gộp ${data?.tableNumbers?.join(', ') || ''} vào bàn chính ${data?.primaryTableNumber || ''}.`,
+        en: `Merged ${data?.tableNumbers?.join(', ') || 'tables'} into primary table ${data?.primaryTableNumber || ''}.`,
+      })
+    },
+    onError: (error) => {
+      const raw = extractRawErrorMessage(error)
+      const notice = localizeOperationalError(
+        error,
+        raw || 'Không thể gộp các bàn đã chọn. Vui lòng kiểm tra trạng thái bàn.',
+        raw || 'Could not merge the selected tables. Please check table statuses.',
+      )
+      setMergeError(isEn ? notice.en : notice.vi)
+    },
+  })
+
+  const splitMutation = useMutation({
+    mutationFn: ({
+      sourceTableId,
+      targetTableId,
+      items,
+    }: {
+      sourceTableId: string
+      targetTableId: string
+      items: { orderItemId: string; quantity: number }[]
+    }) => tableService.splitOrderItems(sourceTableId, { targetTableId, items }),
+    onSuccess: async (data) => {
+      setSplitModalOpen(false)
+      setSplitDropdownOpen(false)
+      setSplitError(null)
+      await refresh()
+      setActionNotice({
+        vi: `Đã tách ${data?.movedItems?.length ?? 0} dòng món từ bàn ${data?.sourceTableNumber || ''} sang bàn ${data?.targetTableNumber || ''}.`,
+        en: `Split ${data?.movedItems?.length ?? 0} dish line(s) from table ${data?.sourceTableNumber || ''} to ${data?.targetTableNumber || ''}.`,
+      })
+    },
+    onError: (error) => {
+      const raw = extractRawErrorMessage(error)
+      const notice = localizeOperationalError(
+        error,
+        raw || 'Không thể tách món sang bàn đích. Vui lòng kiểm tra lại số lượng.',
+        raw || 'Could not split dishes to the target table. Please check quantities.',
+      )
+      setSplitError(isEn ? notice.en : notice.vi)
+    },
+  })
+
+  const openMergeModalForTable = (table: Table) => {
+    setActionNotice(null)
+    setMergeError(null)
+    setMergeDropdownOpen(false)
+    const preselected = table.mergeGroup?.tableIds?.length
+      ? table.mergeGroup.tableIds
+      : isTableMergeEligible(table)
+        ? [table.id]
+        : []
+    setMergeSelectedIds(preselected)
+    setMergePrimaryId(
+      table.mergeGroup?.primaryTableId && preselected.includes(table.mergeGroup.primaryTableId)
+        ? table.mergeGroup.primaryTableId
+        : preselected[0] ?? '',
+    )
+    setMergeModalOpen(true)
+  }
+
+  const openSplitModalForTable = (table: Table) => {
+    setActionNotice(null)
+    setSplitError(null)
+    setSplitDropdownOpen(false)
+    setSelectedTableId(table.id)
+    setSplitTargetId('')
+    setSplitQuantities({})
+    setSplitModalOpen(true)
+  }
+
+  const toggleMergeTableId = (table: Table) => {
+    if (!isTableMergeEligible(table)) return
+    setMergeError(null)
+    setMergeSelectedIds((prev) => {
+      const exists = prev.includes(table.id)
+      const next = exists ? prev.filter((id) => id !== table.id) : [...prev, table.id]
+      if (!next.includes(mergePrimaryId)) {
+        setMergePrimaryId(next[0] ?? '')
+      } else if (!mergePrimaryId && next.length > 0) {
+        setMergePrimaryId(next[0])
+      }
+      return next
+    })
+  }
 
   const activeFloorGroup = floors.find((item) => item.floor === activeFloor) ?? null
   const floorSummaryText = activeFloorGroup
@@ -455,10 +768,10 @@ export default function WaiterFloorScreen() {
             style={styles.alertButton}
           >
             <Bell size={16} color={COLORS.white} />
-            <Text style={styles.alertButtonText}>{t('Món sẵn sàng', 'Ready')}</Text>
+            <Text style={styles.alertButtonText}>{t('Thông báo', 'Alerts')}</Text>
             <View style={styles.alertCountBadge}>
               <Text style={styles.alertCountText}>
-                {ordersQuery.isLoading ? '…' : ordersQuery.isError ? '!' : readyLines.length}
+                {ordersQuery.isLoading ? '…' : ordersQuery.isError ? '!' : readyLines.length + waiterAlerts.length + upcomingPreOrders.length}
               </Text>
             </View>
           </Pressable>
@@ -666,6 +979,81 @@ export default function WaiterFloorScreen() {
           </View>
         ) : null}
 
+        {!loading && upcomingPreOrders.length > 0 ? (
+          <View style={styles.preOrderBannerWrap}>
+            <View style={styles.preOrderBannerHead}>
+              <Bell size={17} color={COLORS.orangeDark} />
+              <Text style={styles.preOrderBannerHeading}>
+                {t(
+                  `ĐẶT BÀN CÓ MÓN ĐẶT TRƯỚC SẮP ĐẾN GIỜ (${upcomingPreOrders.length})`,
+                  `UPCOMING PRE-ORDER RESERVATIONS (${upcomingPreOrders.length})`,
+                )}
+              </Text>
+            </View>
+            {upcomingPreOrders.map((res: any) => {
+              const itemsText = Array.isArray(res.items)
+                ? res.items.map((it: any) => `${it.quantity}× ${it.menuItemName}`).join(' · ')
+                : ''
+              const resTimeStr = res.reservationTime
+                ? new Date(res.reservationTime).toLocaleTimeString(locale === 'vi' ? 'vi-VN' : 'en-US', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })
+                : '--:--'
+              const isSeated = Boolean(res.seatedSession?.id)
+              return (
+                <View key={res.reservationId} style={styles.preOrderBannerCard}>
+                  <View style={{ flex: 1, gap: 4 }}>
+                    <Text style={styles.preOrderGuestLine}>
+                      {res.guestName} · {res.guestPhone} · {res.partySize} {t('khách', 'guests')} · {t('Giờ hẹn', 'Time')}: {resTimeStr}
+                    </Text>
+                    <Text style={styles.preOrderItemsLine} numberOfLines={2}>
+                      {t('Món đặt trước:', 'Pre-order dishes:')} {itemsText}
+                    </Text>
+                    {isSeated ? (
+                      <Text style={styles.preOrderSeatedMeta}>
+                        {t(
+                          `Đã xếp bàn ${res.seatedSession.tableNumber || ''} (${res.seatedSession.sessionCode}) · Sẵn sàng đẩy bếp`,
+                          `Seated at ${res.seatedSession.tableNumber || ''} (${res.seatedSession.sessionCode}) · Ready to push`,
+                        )}
+                      </Text>
+                    ) : null}
+                  </View>
+                  <View style={styles.preOrderActionCol}>
+                    {!isSeated ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => {
+                          setSeatError(null)
+                          setSeatSelectedTableIds([])
+                          setSeatPrimaryTableId('')
+                          setSeatPreOrderTarget(res)
+                        }}
+                        style={styles.preOrderSeatBtn}
+                      >
+                        <Text style={styles.preOrderSeatBtnText}>
+                          {t('Chọn / Ghép bàn', 'Select / Merge Table')}
+                        </Text>
+                      </Pressable>
+                    ) : (
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={pushPreOrderMutation.isPending}
+                        onPress={() => pushPreOrderMutation.mutate(res.reservationId)}
+                        style={[styles.preOrderPushBtn, pushPreOrderMutation.isPending && styles.disabledButton]}
+                      >
+                        <Text style={styles.preOrderPushBtnText}>
+                          {t('Đẩy món xuống bếp', 'Push to Kitchen')}
+                        </Text>
+                      </Pressable>
+                    )}
+                  </View>
+                </View>
+              )
+            })}
+          </View>
+        ) : null}
+
         {!loading && activeFloorGroup ? (
           <View style={styles.floorSectionHeader}>
             <Text style={styles.floorSectionTitle}>
@@ -701,6 +1089,7 @@ export default function WaiterFloorScreen() {
                 accessibilityState={{ selected }}
                 onPress={() => {
                   setActionNotice(null)
+                  setDetailModalOpen(false)
                   setSelectedTableId(table.id)
                 }}
                 style={[
@@ -733,8 +1122,18 @@ export default function WaiterFloorScreen() {
                   {capacity === null ? t('Chưa có sức chứa', 'Capacity unavailable') : `${capacity} ${t('ghế', 'seats')}`}
                 </Text>
 
-                {summary.readyCount > 0 || summary.isAwaitingPayment ? (
+                {summary.readyCount > 0 || summary.isAwaitingPayment || table.mergeGroup ? (
                   <View style={styles.tableFlagsRow}>
+                    {table.mergeGroup ? (
+                      <View style={styles.mergeFlag}>
+                        <Text style={styles.mergeFlagText}>
+                          {t(
+                            `Gộp (${table.mergeGroup.tableNumbers.join('+')}) · Chính: ${table.mergeGroup.primaryTableNumber}`,
+                            `Merged (${table.mergeGroup.tableNumbers.join('+')}) · Main: ${table.mergeGroup.primaryTableNumber}`,
+                          )}
+                        </Text>
+                      </View>
+                    ) : null}
                     {summary.readyCount > 0 ? (
                       <View style={styles.readyFlag}>
                         <Text style={styles.readyFlagText}>
@@ -770,12 +1169,68 @@ export default function WaiterFloorScreen() {
             )
           })}
         </View>
+
+        {selectedTable ? (
+          <View style={styles.quickActionBar}>
+            <View style={styles.quickActionHead}>
+              <Text style={styles.quickActionLabel}>
+                {t('THAO TÁC NHANH:', 'QUICK ACTIONS:')}{' '}
+                <Text style={styles.quickActionTarget}>
+                  {t('Bàn', 'Table')} {selectedTable.tableNumber || selectedTable.name || '—'} ({tableStatusLabel(selectedTable.status, t)})
+                </Text>
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('Bỏ chọn bàn', 'Clear table selection')}
+                onPress={() => {
+                  setDetailModalOpen(false)
+                  setSelectedTableId(null)
+                }}
+                style={styles.quickActionClearBtn}
+              >
+                <X size={14} color={COLORS.textSecondary} />
+              </Pressable>
+            </View>
+
+            <View style={styles.quickActionButtons}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => openMergeModalForTable(selectedTable)}
+                style={styles.quickSecondaryBtn}
+              >
+                <GitMerge size={15} color={COLORS.text} />
+                <Text style={styles.quickSecondaryBtnText}>{t('Gộp bàn', 'Merge tables')}</Text>
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => openSplitModalForTable(selectedTable)}
+                style={styles.quickSecondaryBtn}
+              >
+                <Split size={15} color={COLORS.text} />
+                <Text style={styles.quickSecondaryBtnText}>{t('Tách bàn', 'Split dishes')}</Text>
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  setActionNotice(null)
+                  setDetailModalOpen(true)
+                }}
+                style={styles.quickPrimaryBtn}
+              >
+                <ClipboardList size={15} color={COLORS.white} />
+                <Text style={styles.quickPrimaryBtnText}>{t('Xem món & Phục vụ', 'View dishes & Serve')}</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
       </ScrollView>
 
       {/* TABLE DETAIL MODAL */}
-      <Modal visible={Boolean(selectedTable)} transparent animationType="fade" onRequestClose={() => setSelectedTableId(null)}>
+      <Modal visible={Boolean(selectedTable) && detailModalOpen} transparent animationType="fade" onRequestClose={() => setDetailModalOpen(false)}>
         <View style={styles.modalBackdrop}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={() => setSelectedTableId(null)} accessibilityRole="button" accessibilityLabel={t('Đóng chi tiết bàn', 'Close table details')} />
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setDetailModalOpen(false)} accessibilityRole="button" accessibilityLabel={t('Đóng chi tiết bàn', 'Close table details')} />
           <View style={styles.tableModal}>
             <View style={styles.modalHeader}>
               <View style={styles.modalHeadingCopy}>
@@ -788,7 +1243,7 @@ export default function WaiterFloorScreen() {
                   {selectedSession && typeof selectedSession.customerCount === 'number' ? ` · ${selectedSession.customerCount} ${t('khách', 'guests')}` : ''}
                 </Text>
               </View>
-              <Pressable accessibilityRole="button" accessibilityLabel={t('Đóng', 'Close')} onPress={() => setSelectedTableId(null)} style={styles.closeButton}>
+              <Pressable accessibilityRole="button" accessibilityLabel={t('Đóng', 'Close')} onPress={() => setDetailModalOpen(false)} style={styles.closeButton}>
                 <X size={20} color={COLORS.text} />
               </Pressable>
             </View>
@@ -875,8 +1330,8 @@ export default function WaiterFloorScreen() {
                 </Pressable>
               </View>
             ) : null}
-            {!ordersQuery.isLoading && !ordersQuery.isError && readyLines.length === 0 ? (
-              <Text style={styles.modalEmptyText}>{t('Hiện không có món nào chờ nhận.', 'There are no dishes waiting for pickup.')}</Text>
+            {!ordersQuery.isLoading && !ordersQuery.isError && readyLines.length === 0 && waiterAlerts.length === 0 ? (
+              <Text style={styles.modalEmptyText}>{t('Hiện không có món sẵn sàng hay yêu cầu từ bàn.', 'There are no ready dishes or table requests.')}</Text>
             ) : null}
             {actionNotice ? (
               <View style={[styles.modalNotice, actionNotice.failed && styles.noticeError]}>
@@ -887,6 +1342,48 @@ export default function WaiterFloorScreen() {
             ) : null}
 
             <ScrollView style={styles.alertList} contentContainerStyle={styles.alertListContent}>
+              {waiterAlerts.map((alert: any) => (
+                <View
+                  key={alert.id}
+                  style={{
+                    backgroundColor: alert.type === 'PAYMENT' ? '#F5F5F4' : '#FFF3EC',
+                    borderColor: alert.type === 'PAYMENT' ? '#D6D3D1' : '#F5C4A7',
+                    borderWidth: 1,
+                    borderRadius: 12,
+                    padding: 12,
+                    marginBottom: 8,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                  }}
+                >
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text style={{ fontSize: 13, fontWeight: '800', color: '#171717' }}>
+                      {alert.type === 'PAYMENT'
+                        ? t(`Bàn ${alert.tableNumber} yêu cầu thanh toán`, `Table ${alert.tableNumber} requested payment`)
+                        : t(`Bàn ${alert.tableNumber} gọi nhân viên phục vụ`, `Table ${alert.tableNumber} called waiter`)}
+                    </Text>
+                    {alert.note ? (
+                      <Text style={{ fontSize: 12, color: '#57534E' }}>{alert.note}</Text>
+                    ) : null}
+                  </View>
+                  <Pressable
+                    disabled={acknowledgeAlertMutation.isPending}
+                    onPress={() => acknowledgeAlertMutation.mutate(alert.id)}
+                    style={{
+                      backgroundColor: '#D95D16',
+                      paddingHorizontal: 12,
+                      paddingVertical: 8,
+                      borderRadius: 8,
+                    }}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: '800', color: '#FFFFFF' }}>
+                      {t('Tiếp nhận', 'Acknowledge')}
+                    </Text>
+                  </Pressable>
+                </View>
+              ))}
               {readyLines.map(({ order, line }) => (
                 <OrderLineCard
                   key={line.id}
@@ -988,6 +1485,618 @@ export default function WaiterFloorScreen() {
               </Pressable>
             </View>
           </View>
+        </View>
+      </Modal>
+
+      {/* MERGE TABLES MODAL */}
+      <Modal
+        visible={mergeModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (!mergeMutation.isPending) setMergeModalOpen(false)
+        }}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => {
+              if (!mergeMutation.isPending) setMergeModalOpen(false)
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={t('Đóng cửa sổ gộp bàn', 'Close merge tables modal')}
+          />
+          <View style={styles.opsModal}>
+            <View style={styles.modalHeader}>
+              <View style={styles.modalHeadingCopy}>
+                <Text style={styles.modalTitle}>{t('Gộp bàn', 'Merge Tables')}</Text>
+                <Text style={styles.modalSubtitle}>
+                  {t('Chọn 2 bàn trở lên để gộp nhóm', 'Select 2 or more tables to merge')}
+                </Text>
+              </View>
+              <View style={styles.capacityPill}>
+                <Users size={13} color={COLORS.orangeDark} />
+                <Text style={styles.capacityPillText}>
+                  {t(`Tổng sức chứa: ${mergeTotalCapacity} chỗ`, `Total capacity: ${mergeTotalCapacity} seats`)}
+                </Text>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('Đóng', 'Close')}
+                disabled={mergeMutation.isPending}
+                onPress={() => setMergeModalOpen(false)}
+                style={styles.closeButton}
+              >
+                <X size={18} color={COLORS.text} />
+              </Pressable>
+            </View>
+
+            {mergeError ? (
+              <View style={[styles.modalNotice, styles.noticeError]}>
+                <Text style={[styles.noticeText, styles.noticeErrorText]}>{mergeError}</Text>
+              </View>
+            ) : null}
+
+            <ScrollView style={styles.opsModalBody} contentContainerStyle={styles.opsModalBodyContent}>
+              <View style={styles.mergeGrid}>
+                {tables.map((table) => {
+                  const checked = mergeSelectedIds.includes(table.id)
+                  const eligible = isTableMergeEligible(table)
+                  const palette = tableStatusPalette(table.status)
+                  const cap = typeof table.capacity === 'number' && Number.isFinite(table.capacity) ? table.capacity : 0
+                  return (
+                    <Pressable
+                      key={table.id}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked, disabled: !eligible }}
+                      disabled={!eligible || mergeMutation.isPending}
+                      onPress={() => toggleMergeTableId(table)}
+                      style={[
+                        styles.mergeTableOption,
+                        checked && styles.mergeTableOptionChecked,
+                        !eligible && styles.mergeTableOptionDisabled,
+                      ]}
+                    >
+                      <View style={styles.mergeOptionTop}>
+                        <View style={[styles.checkboxBox, checked && styles.checkboxBoxChecked]}>
+                          {checked ? <Check size={12} color={COLORS.white} /> : null}
+                        </View>
+                        <Text style={styles.mergeOptionTitle} numberOfLines={1}>
+                          {t('Bàn', 'Table')} {table.tableNumber || table.name || '—'}
+                        </Text>
+                      </View>
+                      <View style={styles.mergeOptionMetaRow}>
+                        <Text style={styles.mergeOptionSeats}>
+                          {typeof table.floor === 'number' ? `T${table.floor} · ` : ''}
+                          {cap} {t('ghế', 'seats')}
+                        </Text>
+                        <View style={[styles.miniStatusBadge, { backgroundColor: palette.bg, borderColor: palette.border }]}>
+                          <Text style={[styles.miniStatusText, { color: palette.text }]}>
+                            {tableStatusLabel(table.status, t)}
+                          </Text>
+                        </View>
+                      </View>
+                    </Pressable>
+                  )
+                })}
+              </View>
+
+              <View style={styles.dropdownSection}>
+                <Text style={styles.fieldLabel}>
+                  {t('Chọn bàn chính đại diện hóa đơn', 'Select primary table for consolidated bill')}
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={mergeSelectedTables.length === 0 || mergeMutation.isPending}
+                  onPress={() => setMergeDropdownOpen((prev) => !prev)}
+                  style={[styles.dropdownTrigger, mergeSelectedTables.length === 0 && styles.disabledButton]}
+                >
+                  <Text style={styles.dropdownTriggerText}>
+                    {(() => {
+                      const primary = mergeSelectedTables.find((item) => item.id === mergePrimaryId)
+                      return primary
+                        ? `${t('Bàn', 'Table')} ${primary.tableNumber || primary.name} · ${primary.capacity} ${t('ghế', 'seats')}`
+                        : t('Chọn bàn chính', 'Select primary table')
+                    })()}
+                  </Text>
+                  <ChevronDown size={16} color={COLORS.textSecondary} />
+                </Pressable>
+
+                {mergeDropdownOpen && mergeSelectedTables.length > 0 ? (
+                  <View style={styles.dropdownMenu}>
+                    {mergeSelectedTables.map((table) => {
+                      const active = table.id === mergePrimaryId
+                      return (
+                        <Pressable
+                          key={table.id}
+                          accessibilityRole="button"
+                          onPress={() => {
+                            setMergePrimaryId(table.id)
+                            setMergeDropdownOpen(false)
+                          }}
+                          style={[styles.dropdownItem, active && styles.dropdownItemActive]}
+                        >
+                          <Text style={[styles.dropdownItemText, active && styles.dropdownItemTextActive]}>
+                            {t('Bàn', 'Table')} {table.tableNumber || table.name} ({table.capacity} {t('ghế', 'seats')})
+                          </Text>
+                          {active ? <Check size={14} color={COLORS.orangeDark} /> : null}
+                        </Pressable>
+                      )
+                    })}
+                  </View>
+                ) : null}
+              </View>
+            </ScrollView>
+
+            <View style={styles.confirmActions}>
+              <Pressable
+                accessibilityRole="button"
+                disabled={mergeMutation.isPending}
+                onPress={() => setMergeModalOpen(false)}
+                style={[styles.confirmCancelBtn, mergeMutation.isPending && styles.disabledButton]}
+              >
+                <Text style={styles.confirmCancelText}>{t('Hủy', 'Cancel')}</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={
+                  mergeMutation.isPending ||
+                  mergeSelectedIds.length < 2 ||
+                  !mergePrimaryId ||
+                  !mergeSelectedIds.includes(mergePrimaryId)
+                }
+                onPress={() => {
+                  setMergeError(null)
+                  mergeMutation.mutate({ tableIds: mergeSelectedIds, primaryTableId: mergePrimaryId })
+                }}
+                style={[
+                  styles.confirmPrimaryBtn,
+                  (mergeMutation.isPending ||
+                    mergeSelectedIds.length < 2 ||
+                    !mergePrimaryId ||
+                    !mergeSelectedIds.includes(mergePrimaryId)) &&
+                    styles.disabledButton,
+                ]}
+              >
+                {mergeMutation.isPending ? (
+                  <ActivityIndicator size="small" color={COLORS.white} />
+                ) : (
+                  <Text style={styles.confirmPrimaryText}>{t('Xác nhận gộp bàn', 'Confirm Merge')}</Text>
+                )}
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* SPLIT ORDER ITEMS MODAL */}
+      <Modal
+        visible={splitModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (!splitMutation.isPending) setSplitModalOpen(false)
+        }}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => {
+              if (!splitMutation.isPending) setSplitModalOpen(false)
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={t('Đóng cửa sổ tách món', 'Close split dishes modal')}
+          />
+          <View style={styles.opsModal}>
+            <View style={styles.modalHeader}>
+              <View style={styles.modalHeadingCopy}>
+                <Text style={styles.modalTitle}>{t('Tách món sang bàn khác', 'Split Dishes to Another Table')}</Text>
+                <Text style={styles.modalSubtitle}>
+                  {t('Bàn nguồn:', 'Source table:')} {selectedTable?.tableNumber || selectedTable?.name || '—'}
+                </Text>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('Đóng', 'Close')}
+                disabled={splitMutation.isPending}
+                onPress={() => setSplitModalOpen(false)}
+                style={styles.closeButton}
+              >
+                <X size={18} color={COLORS.text} />
+              </Pressable>
+            </View>
+
+            {splitError ? (
+              <View style={[styles.modalNotice, styles.noticeError]}>
+                <Text style={[styles.noticeText, styles.noticeErrorText]}>{splitError}</Text>
+              </View>
+            ) : null}
+
+            <ScrollView style={styles.opsModalBody} contentContainerStyle={styles.opsModalBodyContent}>
+              <View style={styles.dropdownSection}>
+                <Text style={styles.fieldLabel}>{t('Bàn đích', 'Target table')}</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={eligibleSplitTargets.length === 0 || splitMutation.isPending}
+                  onPress={() => setSplitDropdownOpen((prev) => !prev)}
+                  style={[styles.dropdownTrigger, eligibleSplitTargets.length === 0 && styles.disabledButton]}
+                >
+                  <Text style={[styles.dropdownTriggerText, !splitTargetId && styles.dropdownPlaceholder]}>
+                    {(() => {
+                      const target = eligibleSplitTargets.find((item) => item.id === splitTargetId)
+                      return target
+                        ? `${t('Bàn', 'Table')} ${target.tableNumber || target.name} · ${tableStatusLabel(target.status, t)}`
+                        : t('Chọn bàn', 'Select table')
+                    })()}
+                  </Text>
+                  <ChevronDown size={16} color={COLORS.textSecondary} />
+                </Pressable>
+
+                {splitDropdownOpen && eligibleSplitTargets.length > 0 ? (
+                  <ScrollView style={styles.splitDropdownScroll} nestedScrollEnabled>
+                    {eligibleSplitTargets.map((table) => {
+                      const active = table.id === splitTargetId
+                      return (
+                        <Pressable
+                          key={table.id}
+                          accessibilityRole="button"
+                          onPress={() => {
+                            setSplitTargetId(table.id)
+                            setSplitDropdownOpen(false)
+                            setSplitError(null)
+                          }}
+                          style={[styles.dropdownItem, active && styles.dropdownItemActive]}
+                        >
+                          <Text style={[styles.dropdownItemText, active && styles.dropdownItemTextActive]}>
+                            {t('Bàn', 'Table')} {table.tableNumber || table.name} · {typeof table.floor === 'number' ? `T${table.floor} · ` : ''}
+                            {tableStatusLabel(table.status, t)}
+                          </Text>
+                          {active ? <Check size={14} color={COLORS.orangeDark} /> : null}
+                        </Pressable>
+                      )
+                    })}
+                  </ScrollView>
+                ) : null}
+              </View>
+
+              <Text style={styles.fieldLabel}>
+                {t('Danh sách món đang mở tại bàn nguồn', 'Active dishes on source table')}
+              </Text>
+
+              {splittableSourceLines.length === 0 ? (
+                <View style={styles.splitEmptyBox}>
+                  <Text style={styles.splitEmptyText}>
+                    {t('Bàn nguồn hiện chưa có món đang mở để tách.', 'Source table has no active dishes to split.')}
+                  </Text>
+                </View>
+              ) : (
+                <View style={styles.splitDishList}>
+                  {splittableSourceLines.map(({ order, line }) => {
+                    const rawVal = splitQuantities[line.id] ?? ''
+                    const trimmed = rawVal.trim()
+                    const num = trimmed ? Number(trimmed) : 0
+                    const invalidQty =
+                      Boolean(trimmed && trimmed !== '0') &&
+                      (!/^\d+$/.test(trimmed) || !Number.isInteger(num) || num < 1 || num > line.quantity)
+                    return (
+                      <View key={line.id} style={[styles.splitDishRow, invalidQty && styles.splitDishRowInvalid]}>
+                        <View style={styles.splitDishInfo}>
+                          <Text style={styles.splitDishName}>
+                            {line.menuItem.name} ({line.quantity})
+                          </Text>
+                          <Text style={styles.splitDishMeta}>
+                            {order.orderCode} · {orderItemStatusLabel(line.itemStatus, t)}
+                          </Text>
+                          {invalidQty ? (
+                            <Text style={styles.splitInvalidHint}>
+                              {t(`Nhập số nguyên từ 1 đến ${line.quantity}`, `Enter integer 1–${line.quantity}`)}
+                            </Text>
+                          ) : null}
+                        </View>
+                        <TextInput
+                          value={rawVal}
+                          onChangeText={(text) => {
+                            setSplitError(null)
+                            setSplitQuantities((prev) => ({ ...prev, [line.id]: text }))
+                          }}
+                          keyboardType="number-pad"
+                          placeholder="0"
+                          placeholderTextColor={COLORS.muted}
+                          editable={!splitMutation.isPending}
+                          style={[styles.splitQtyInput, invalidQty && styles.splitQtyInputInvalid]}
+                          accessibilityLabel={`${t('Số lượng tách cho', 'Split quantity for')} ${line.menuItem.name}`}
+                        />
+                      </View>
+                    )
+                  })}
+                </View>
+              )}
+            </ScrollView>
+
+            <View style={styles.confirmActions}>
+              <Pressable
+                accessibilityRole="button"
+                disabled={splitMutation.isPending}
+                onPress={() => setSplitModalOpen(false)}
+                style={[styles.confirmCancelBtn, splitMutation.isPending && styles.disabledButton]}
+              >
+                <Text style={styles.confirmCancelText}>{t('Hủy', 'Cancel')}</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={
+                  splitMutation.isPending ||
+                  !selectedTable ||
+                  !splitTargetId ||
+                  splitParsed.hasInvalid ||
+                  splitParsed.items.length === 0
+                }
+                onPress={() => {
+                  if (!selectedTable || !splitTargetId) return
+                  setSplitError(null)
+                  splitMutation.mutate({
+                    sourceTableId: selectedTable.id,
+                    targetTableId: splitTargetId,
+                    items: splitParsed.items,
+                  })
+                }}
+                style={[
+                  styles.confirmPrimaryBtn,
+                  (splitMutation.isPending ||
+                    !selectedTable ||
+                    !splitTargetId ||
+                    splitParsed.hasInvalid ||
+                    splitParsed.items.length === 0) &&
+                    styles.disabledButton,
+                ]}
+              >
+                {splitMutation.isPending ? (
+                  <ActivityIndicator size="small" color={COLORS.white} />
+                ) : (
+                  <Text style={styles.confirmPrimaryText}>{t('Xác nhận tách món', 'Confirm Split')}</Text>
+                )}
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* SEAT PRE-ORDER RESERVATION MODAL (SELECT OR MERGE TABLES + PUSH TO KITCHEN) */}
+      <Modal
+        visible={Boolean(seatPreOrderTarget)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (!seatPreOrderMutation.isPending) setSeatPreOrderTarget(null)
+        }}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => {
+              if (!seatPreOrderMutation.isPending) setSeatPreOrderTarget(null)
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={t('Đóng xếp bàn đặt trước', 'Close pre-order seating modal')}
+          />
+          {seatPreOrderTarget ? (
+            <View style={styles.opsModal}>
+              <View style={styles.modalHeader}>
+                <View style={styles.modalHeadingCopy}>
+                  <Text style={styles.modalTitle}>
+                    {t('Xếp bàn cho đơn đặt bàn có món đặt trước', 'Seat Pre-Order Reservation')}
+                  </Text>
+                  <Text style={styles.modalSubtitle}>
+                    {seatPreOrderTarget.guestName} · {seatPreOrderTarget.guestPhone} · {seatPreOrderTarget.partySize} {t('khách', 'guests')}
+                  </Text>
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t('Đóng', 'Close')}
+                  disabled={seatPreOrderMutation.isPending}
+                  onPress={() => setSeatPreOrderTarget(null)}
+                  style={styles.closeButton}
+                >
+                  <X size={18} color={COLORS.text} />
+                </Pressable>
+              </View>
+
+              {(() => {
+                const availableTables = tables.filter((tb) => tb.status === 'AVAILABLE')
+                const selectedTables = availableTables.filter((tb) => seatSelectedTableIds.includes(tb.id))
+                const selectedCapacity = selectedTables.reduce((sum, tb) => sum + (Number(tb.capacity) || 0), 0)
+                const needed = Number(seatPreOrderTarget.partySize || 1)
+                const capacityOk = selectedTables.length > 0 && selectedCapacity >= needed
+                const effectivePrimaryId =
+                  seatPrimaryTableId && seatSelectedTableIds.includes(seatPrimaryTableId)
+                    ? seatPrimaryTableId
+                    : seatSelectedTableIds[0] ?? ''
+
+                const toggleSeatTable = (tb: Table) => {
+                  setSeatError(null)
+                  setSeatSelectedTableIds((prev) => {
+                    const exists = prev.includes(tb.id)
+                    const next = exists ? prev.filter((id) => id !== tb.id) : [...prev, tb.id]
+                    if (!next.includes(seatPrimaryTableId)) {
+                      setSeatPrimaryTableId(next[0] ?? '')
+                    } else if (!seatPrimaryTableId && next.length > 0) {
+                      setSeatPrimaryTableId(next[0])
+                    }
+                    return next
+                  })
+                }
+
+                return (
+                  <>
+                    <View style={styles.seatCapacityRow}>
+                      <View style={styles.capacityPill}>
+                        <Users size={13} color={COLORS.orangeDark} />
+                        <Text style={styles.capacityPillText}>
+                          {t(`Cần tối thiểu: ${needed} chỗ`, `Required: ${needed} seats`)}
+                        </Text>
+                      </View>
+                      <View
+                        style={[
+                          styles.capacityPill,
+                          !capacityOk && { backgroundColor: COLORS.errorSoft, borderColor: COLORS.errorBorder },
+                        ]}
+                      >
+                        <Text style={[styles.capacityPillText, !capacityOk && { color: COLORS.error }]}>
+                          {t(
+                            `Đã chọn: ${selectedCapacity}/${needed} chỗ (${selectedTables.length} bàn)`,
+                            `Selected: ${selectedCapacity}/${needed} seats (${selectedTables.length} tables)`,
+                          )}
+                        </Text>
+                      </View>
+                    </View>
+
+                    {seatError ? (
+                      <View style={[styles.modalNotice, styles.noticeError]}>
+                        <Text style={[styles.noticeText, styles.noticeErrorText]}>{seatError}</Text>
+                      </View>
+                    ) : null}
+
+                    <ScrollView style={styles.opsModalBody} contentContainerStyle={styles.opsModalBodyContent}>
+                      <View style={styles.preOrderListBox}>
+                        <Text style={styles.fieldLabel}>
+                          {t('Danh sách món đặt trước sẽ đẩy xuống bếp', 'Pre-order dishes for kitchen')}
+                        </Text>
+                        {(seatPreOrderTarget.items ?? []).map((it: any, idx: number) => (
+                          <Text key={`${it.menuItemId}-${idx}`} style={styles.preOrderDishBullet}>
+                            • {it.quantity}× {it.menuItemName}
+                          </Text>
+                        ))}
+                      </View>
+
+                      <Text style={styles.fieldLabel}>
+                        {t(
+                          'Chọn 1 bàn đủ chỗ hoặc chọn nhiều bàn để tự động ghép bàn:',
+                          'Select 1 table or multiple tables to automatically merge:',
+                        )}
+                      </Text>
+
+                      {availableTables.length === 0 ? (
+                        <View style={styles.splitEmptyBox}>
+                          <Text style={styles.splitEmptyText}>
+                            {t('Hiện không còn bàn Trống nào khả dụng.', 'No available tables right now.')}
+                          </Text>
+                        </View>
+                      ) : (
+                        <View style={styles.mergeGrid}>
+                          {availableTables.map((tb) => {
+                            const checked = seatSelectedTableIds.includes(tb.id)
+                            const cap = typeof tb.capacity === 'number' ? tb.capacity : 0
+                            return (
+                              <Pressable
+                                key={tb.id}
+                                accessibilityRole="checkbox"
+                                accessibilityState={{ checked }}
+                                disabled={seatPreOrderMutation.isPending}
+                                onPress={() => toggleSeatTable(tb)}
+                                style={[
+                                  styles.mergeTableOption,
+                                  checked && styles.mergeTableOptionChecked,
+                                ]}
+                              >
+                                <View style={styles.mergeOptionTop}>
+                                  <View style={[styles.checkboxBox, checked && styles.checkboxBoxChecked]}>
+                                    {checked ? <Check size={12} color={COLORS.white} /> : null}
+                                  </View>
+                                  <Text style={styles.mergeOptionTitle} numberOfLines={1}>
+                                    {t('Bàn', 'Table')} {tb.tableNumber || tb.name || '—'}
+                                  </Text>
+                                </View>
+                                <Text style={styles.mergeOptionSeats}>
+                                  {typeof tb.floor === 'number' ? `T${tb.floor} · ` : ''}
+                                  {cap} {t('ghế', 'seats')}
+                                </Text>
+                              </Pressable>
+                            )
+                          })}
+                        </View>
+                      )}
+
+                      {selectedTables.length >= 2 ? (
+                        <View style={styles.dropdownSection}>
+                          <Text style={styles.fieldLabel}>
+                            {t('Bàn chính đại diện nhóm ghép:', 'Primary table for merged group:')}
+                          </Text>
+                          <View style={styles.dropdownMenu}>
+                            {selectedTables.map((tb) => {
+                              const active = tb.id === effectivePrimaryId
+                              return (
+                                <Pressable
+                                  key={tb.id}
+                                  onPress={() => setSeatPrimaryTableId(tb.id)}
+                                  style={[styles.dropdownItem, active && styles.dropdownItemActive]}
+                                >
+                                  <Text style={[styles.dropdownItemText, active && styles.dropdownItemTextActive]}>
+                                    {t('Bàn', 'Table')} {tb.tableNumber || tb.name} ({tb.capacity} {t('ghế', 'seats')})
+                                  </Text>
+                                  {active ? <Check size={14} color={COLORS.orangeDark} /> : null}
+                                </Pressable>
+                              )
+                            })}
+                          </View>
+                        </View>
+                      ) : null}
+                    </ScrollView>
+
+                    <View style={styles.confirmActions}>
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={seatPreOrderMutation.isPending || !capacityOk || !effectivePrimaryId}
+                        onPress={() => {
+                          setSeatError(null)
+                          seatPreOrderMutation.mutate({
+                            reservationId: seatPreOrderTarget.reservationId,
+                            tableIds: seatSelectedTableIds,
+                            primaryTableId: effectivePrimaryId,
+                            pushToKitchen: false,
+                          })
+                        }}
+                        style={[
+                          styles.confirmCancelBtn,
+                          (seatPreOrderMutation.isPending || !capacityOk || !effectivePrimaryId) &&
+                            styles.disabledButton,
+                        ]}
+                      >
+                        <Text style={styles.confirmCancelText}>
+                          {t('Xếp bàn nhận khách', 'Seat Table(s)')}
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={seatPreOrderMutation.isPending || !capacityOk || !effectivePrimaryId}
+                        onPress={() => {
+                          setSeatError(null)
+                          seatPreOrderMutation.mutate({
+                            reservationId: seatPreOrderTarget.reservationId,
+                            tableIds: seatSelectedTableIds,
+                            primaryTableId: effectivePrimaryId,
+                            pushToKitchen: true,
+                          })
+                        }}
+                        style={[
+                          styles.confirmPrimaryBtn,
+                          (seatPreOrderMutation.isPending || !capacityOk || !effectivePrimaryId) &&
+                            styles.disabledButton,
+                        ]}
+                      >
+                        {seatPreOrderMutation.isPending ? (
+                          <ActivityIndicator size="small" color={COLORS.white} />
+                        ) : (
+                          <Text style={styles.confirmPrimaryText}>
+                            {t('Đẩy món xuống bếp', 'Seat & Push to Kitchen')}
+                          </Text>
+                        )}
+                      </Pressable>
+                    </View>
+                  </>
+                )
+              })()}
+            </View>
+          ) : null}
         </View>
       </Modal>
     </SafeAreaView>
@@ -1411,4 +2520,345 @@ const styles = StyleSheet.create({
   orderNotes: { color: COLORS.textSecondary, fontSize: 11 },
   serveButton: { minHeight: 44, marginTop: 4, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 9, backgroundColor: COLORS.orange },
   serveText: { color: COLORS.white, fontSize: 12, fontWeight: '800', textAlign: 'center' },
+
+  mergeFlag: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    backgroundColor: COLORS.orangeSoft,
+    borderWidth: 1,
+    borderColor: COLORS.orangeBorder,
+  },
+  mergeFlagText: { color: COLORS.orangeDark, fontSize: 10, fontWeight: '800' },
+
+  quickActionBar: {
+    marginTop: 14,
+    padding: 16,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: COLORS.orangeBorder,
+    backgroundColor: COLORS.orangeSoft,
+    gap: 12,
+  },
+  quickActionHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  quickActionLabel: {
+    color: COLORS.orangeDark,
+    fontSize: 12,
+    fontWeight: '900',
+    letterSpacing: 0.4,
+    flex: 1,
+  },
+  quickActionTarget: { color: COLORS.text, fontWeight: '900' },
+  quickActionClearBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  quickActionButtons: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  quickSecondaryBtn: {
+    minHeight: 40,
+    paddingHorizontal: 14,
+    borderRadius: 9,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    backgroundColor: COLORS.white,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+  },
+  quickSecondaryBtnText: { color: COLORS.text, fontSize: 12, fontWeight: '800' },
+  quickPrimaryBtn: {
+    minHeight: 40,
+    paddingHorizontal: 16,
+    borderRadius: 9,
+    backgroundColor: COLORS.orange,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+  },
+  quickPrimaryBtnText: { color: COLORS.white, fontSize: 12, fontWeight: '800' },
+
+  opsModal: {
+    width: '100%',
+    maxWidth: 660,
+    maxHeight: '90%',
+    padding: 18,
+    borderRadius: 18,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    gap: 12,
+  },
+  capacityPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: COLORS.orangeSoft,
+    borderWidth: 1,
+    borderColor: COLORS.orangeBorder,
+  },
+  capacityPillText: { color: COLORS.orangeDark, fontSize: 11, fontWeight: '800' },
+  opsModalBody: { maxHeight: 420 },
+  opsModalBodyContent: { gap: 14, paddingBottom: 6 },
+
+  mergeGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  mergeTableOption: {
+    width: '48.5%',
+    padding: 11,
+    borderRadius: 11,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.white,
+    gap: 8,
+  },
+  mergeTableOptionChecked: {
+    borderColor: COLORS.orange,
+    backgroundColor: COLORS.orangeSoft,
+  },
+  mergeTableOptionDisabled: {
+    opacity: 0.48,
+    backgroundColor: COLORS.surfaceMuted,
+  },
+  mergeOptionTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  checkboxBox: {
+    width: 18,
+    height: 18,
+    borderRadius: 5,
+    borderWidth: 1.5,
+    borderColor: COLORS.borderStrong,
+    backgroundColor: COLORS.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkboxBoxChecked: {
+    borderColor: COLORS.orange,
+    backgroundColor: COLORS.orange,
+  },
+  mergeOptionTitle: { flex: 1, color: COLORS.text, fontSize: 13, fontWeight: '800' },
+  mergeOptionMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  mergeOptionSeats: { color: COLORS.textSecondary, fontSize: 11, fontWeight: '600' },
+  miniStatusBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  miniStatusText: { fontSize: 10, fontWeight: '700' },
+
+  dropdownSection: { gap: 6 },
+  fieldLabel: { color: COLORS.text, fontSize: 12, fontWeight: '800' },
+  dropdownTrigger: {
+    minHeight: 42,
+    paddingHorizontal: 12,
+    borderRadius: 9,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    backgroundColor: COLORS.white,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  dropdownTriggerText: { color: COLORS.text, fontSize: 13, fontWeight: '600', flex: 1 },
+  dropdownPlaceholder: { color: COLORS.muted },
+  dropdownMenu: {
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    backgroundColor: COLORS.white,
+    overflow: 'hidden',
+  },
+  splitDropdownScroll: {
+    maxHeight: 165,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    backgroundColor: COLORS.white,
+  },
+  dropdownItem: {
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+  },
+  dropdownItemActive: { backgroundColor: COLORS.orangeSoft },
+  dropdownItemText: { color: COLORS.text, fontSize: 12, fontWeight: '600' },
+  dropdownItemTextActive: { color: COLORS.orangeDark, fontWeight: '800' },
+
+  splitEmptyBox: {
+    padding: 16,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.surfaceSubtle,
+  },
+  splitEmptyText: { color: COLORS.textSecondary, fontSize: 13, textAlign: 'center' },
+  splitDishList: { gap: 8 },
+  splitDishRow: {
+    padding: 11,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.white,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  splitDishRowInvalid: {
+    borderColor: COLORS.errorBorder,
+    backgroundColor: COLORS.errorSoft,
+  },
+  splitDishInfo: { flex: 1, gap: 2 },
+  splitDishName: { color: COLORS.text, fontSize: 13, fontWeight: '800' },
+  splitDishMeta: { color: COLORS.textSecondary, fontSize: 11 },
+  splitInvalidHint: { color: COLORS.error, fontSize: 11, fontWeight: '700' },
+  splitQtyInput: {
+    width: 72,
+    minHeight: 38,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    backgroundColor: COLORS.surfaceSubtle,
+    color: COLORS.text,
+    fontSize: 14,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  splitQtyInputInvalid: {
+    borderColor: COLORS.error,
+    backgroundColor: COLORS.white,
+  },
+
+  preOrderBannerWrap: {
+    padding: 14,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: COLORS.orange,
+    backgroundColor: COLORS.orangeSoft,
+    gap: 10,
+  },
+  preOrderBannerHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  preOrderBannerHeading: {
+    color: COLORS.orangeDark,
+    fontSize: 12,
+    fontWeight: '900',
+    letterSpacing: 0.4,
+    flex: 1,
+  },
+  preOrderBannerCard: {
+    padding: 12,
+    borderRadius: 11,
+    borderWidth: 1,
+    borderColor: COLORS.orangeBorder,
+    backgroundColor: COLORS.white,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  preOrderGuestLine: {
+    color: COLORS.text,
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  preOrderItemsLine: {
+    color: COLORS.textSecondary,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  preOrderSeatedMeta: {
+    color: COLORS.orangeDark,
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  preOrderActionCol: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  preOrderSeatBtn: {
+    minHeight: 38,
+    paddingHorizontal: 14,
+    borderRadius: 9,
+    backgroundColor: COLORS.headerBg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  preOrderSeatBtnText: {
+    color: COLORS.white,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  preOrderPushBtn: {
+    minHeight: 38,
+    paddingHorizontal: 14,
+    borderRadius: 9,
+    backgroundColor: COLORS.orange,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  preOrderPushBtnText: {
+    color: COLORS.white,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  seatCapacityRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  preOrderListBox: {
+    padding: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.surfaceSubtle,
+    gap: 4,
+  },
+  preOrderDishBullet: {
+    color: COLORS.text,
+    fontSize: 12,
+    fontWeight: '600',
+  },
 })

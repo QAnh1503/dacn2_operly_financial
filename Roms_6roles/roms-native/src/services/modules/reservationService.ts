@@ -41,6 +41,71 @@ export const reservationService = {
   confirm: (id: string) =>
     apiClient.patch<Reservation>(`/reservations/${id}/confirm`, { status: 'CONFIRMED' }).then((r) => r.data),
 
+  reject: (id: string, reason: string) =>
+    apiClient.patch<Reservation>(`/reservations/${id}/reject`, { reason }).then((r) => r.data),
+
+  initiateDepositPayment: (id: string) =>
+    apiClient
+      .post<{
+        reservationId: string
+        paymentReference: string
+        qrPayload: string
+        amount: string
+        currency: string
+        depositStatus: string
+        paymentStatus: string
+        transferSubmittedAt: string | null
+      }>(`/reservations/${id}/deposit-payment`, {})
+      .then((r) => r.data),
+
+  submitDepositTransfer: (id: string, payload?: { transferReference?: string; note?: string }) =>
+    apiClient
+      .post<{
+        reservationId: string
+        depositStatus: string
+        paymentStatus: string
+        submittedAt?: string
+      }>(`/reservations/${id}/deposit-payment/submit-transfer`, payload ?? {})
+      .then((r) => r.data),
+
+  completeDepositPayment: (id: string, payload?: { transferReference?: string; note?: string }) =>
+    apiClient
+      .post<{
+        reservationId: string
+        paid: boolean
+        depositStatus: string
+        paymentStatus: 'PAID' | 'PENDING_VERIFICATION'
+        emailSent: boolean
+        emailAlreadySent: boolean
+        message?: string
+      }>(`/reservations/${id}/deposit-payment/complete`, payload ?? {})
+      .then((r) => r.data),
+
+  getMyNotifications: () =>
+    apiClient
+      .get<
+        {
+          id: string
+          action: string
+          entityName: string
+          entityId: string | null
+          newValues: Record<string, unknown> | null
+          createdAt: string
+        }[]
+      >('/notifications/me')
+      .then((r) => (Array.isArray(r.data) ? r.data : [])),
+
+  confirmDepositPayment: (id: string, payload?: { receiptReference?: string; note?: string }) =>
+    apiClient
+      .patch<{
+        reservationId: string
+        status: string
+        depositStatus: string
+        depositAmount: string
+        alreadyPaid: boolean
+      }>(`/reservations/${id}/deposit-payment/confirm`, payload ?? {})
+      .then((r) => r.data),
+
   cancel: (id: string, _reason?: string) =>
     apiClient.patch<Reservation>(`/reservations/${id}/cancel`).then((r) => r.data),
 

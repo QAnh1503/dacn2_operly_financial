@@ -14,18 +14,26 @@ export interface Table {
   yPosition?: number
   diningSessions?: any[]
   reservations?: any[]
+  mergeGroup?: {
+    groupId: string
+    primaryTableId: string
+    primaryTableNumber: string
+    tableIds: string[]
+    tableNumbers: string[]
+  } | null
   createdAt?: string
   updatedAt?: string
 }
 
-export interface TableMapData {
-  tables: Table[]
-  floors: number[]
-  zones: string[]
+export type TableMapData = Table[]
+
+/** Payload dùng cho Waiter khi merge bàn */
+export interface MergeTablesPayload {
+  tableIds: string[]
+  primaryTableId: string
 }
 
-/** Payload dùng cho Waiter khi merge/split bàn */
-export interface MergeTablesPayload {
-  sourceTableIds: string[]
+export interface SplitOrderItemsPayload {
   targetTableId: string
+  items: { orderItemId: string; quantity: number }[]
 }

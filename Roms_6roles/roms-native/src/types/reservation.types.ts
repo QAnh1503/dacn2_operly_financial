@@ -48,6 +48,21 @@ export interface Reservation {
   remainingAmount?: string
   reservationItems?: ReservationItem[]
   emailNotification?: EmailNotificationStatus
+  isRejected?: boolean
+  rejectionReason?: string | null
+  paymentInfo?: {
+    paymentStatus:
+      | 'NOT_REQUIRED'
+      | 'AWAITING_APPROVAL'
+      | 'AWAITING_PAYMENT'
+      | 'PENDING_VERIFICATION'
+      | 'PAID'
+      | 'CANCELLED'
+    paymentReference: string | null
+    qrPayload: string | null
+    transferSubmittedAt: string | null
+    confirmedAt: string | null
+  }
 }
 
 /** Payload tạo đặt bàn mới */

@@ -9,13 +9,11 @@ export async function assertRefundCapacity(
   payment: Tender,
   additional: Prisma.Decimal,
 ) {
-  const [legacy, requests] = await Promise.all([
-    tx.refund.aggregate({ where: { paymentId: payment.id }, _sum: { amount: true } }),
-    tx.refundRequest.aggregate({
-      where: { paymentId: payment.id, status: { not: RefundRequestStatus.REJECTED } },
-      _sum: { amount: true },
-    }),
-  ]);
+  const legacy = await tx.refund.aggregate({ where: { paymentId: payment.id }, _sum: { amount: true } });
+  const requests = await tx.refundRequest.aggregate({
+    where: { paymentId: payment.id, status: { not: RefundRequestStatus.REJECTED } },
+    _sum: { amount: true },
+  });
   const refunded = (legacy._sum.amount ?? new Prisma.Decimal(0))
     .plus(requests._sum.amount ?? new Prisma.Decimal(0))
     .plus(additional);
