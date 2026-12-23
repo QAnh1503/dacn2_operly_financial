@@ -82,8 +82,8 @@ export function AnomalyDetectionScreen({ locale, horizon = 0 }: { locale: Locale
             locale={locale}
             title={copy(locale, 'Daily Revenue', 'Doanh thu ngày')}
             fieldKeys="daily_revenue · expected_revenue"
-            observed="₫42.8M"
-            expected="₫27.2M"
+            observed="$42.8M"
+            expected="$27.2M"
             variance={copy(locale, '+27% variance', 'Chênh lệch +27%')}
           />
           <FeaturePair
@@ -176,7 +176,7 @@ export function AnomalyDetectionScreen({ locale, horizon = 0 }: { locale: Locale
                 <X size={18} color="#68707D" />
               </Pressable>
             </View>
-            <LogRow locale={locale} label={copy(locale, 'POS orders recorded', 'Đơn hàng ghi nhận trên POS')} value={copy(locale, '₫42.8M · 238 orders', '₫42,8M · 238 đơn hàng')} tone="green" />
+            <LogRow locale={locale} label={copy(locale, 'POS orders recorded', 'Đơn hàng ghi nhận trên POS')} value={copy(locale, '$42.8M · 238 orders', '$42,8M · 238 đơn hàng')} tone="green" />
             <LogRow locale={locale} label={copy(locale, 'Warehouse stock-out records', 'Phiếu xuất kho')} value={copy(locale, '68.4 kg · 17.4 kg above BOM', '68,4 kg · vượt định mức 17,4 kg')} tone="red" />
             <LogRow locale={locale} label={copy(locale, 'Theoretical usage from recipes', 'Định mức sử dụng theo công thức')} value={copy(locale, '51.0 kg · difference +17.4 kg', '51,0 kg · chênh lệch +17,4 kg')} tone="orange" />
             <Text style={modal.note}>

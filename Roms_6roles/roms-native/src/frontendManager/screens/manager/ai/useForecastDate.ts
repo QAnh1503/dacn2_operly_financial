@@ -46,8 +46,21 @@ export function forecastErrorMessage(error: unknown, locale: Locale) {
       'Không có doanh số trong 30 ngày trước ngày đã chọn. Hãy chọn ngày bắt đầu có lịch sử bán hàng.',
     )
   }
-  if (isAxiosError<{ message: string }>(error) && typeof error.response?.data?.message === 'string') {
-    return error.response.data.message
+  if (isAxiosError<{ message?: string }>(error)) {
+    if (typeof error.response?.data?.message === 'string') {
+      return error.response.data.message
+    }
+    const friendlyMessage = (error as { friendlyMessage?: string }).friendlyMessage
+    if (typeof friendlyMessage === 'string' && friendlyMessage.trim().length > 0) {
+      return friendlyMessage
+    }
+    if (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT') {
+      return translate(
+        locale,
+        'Forecast request to backend timed out. Please try again.',
+        'Yêu cầu dự báo tới máy chủ bị quá thời gian chờ. Vui lòng thử lại.',
+      )
+    }
   }
   return error instanceof Error ? error.message : undefined
 }

@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -17,6 +19,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertCircle,
   Banknote,
+  BarChart3,
   Bell,
   Check,
   CheckCircle2,
@@ -26,6 +29,7 @@ import {
   History,
   LogIn,
   LogOut,
+  Menu,
   QrCode,
   Receipt,
   RefreshCw,
@@ -200,6 +204,7 @@ export default function DashboardScreen() {
   const [promoCodeInput, setPromoCodeInput] = useState('')
 
   // Modals
+  const [mobileMenuVisible, setMobileMenuVisible] = useState(false)
   const [historyVisible, setHistoryVisible] = useState(false)
   const [discountModalVisible, setDiscountModalVisible] = useState(false)
   const [discountType, setDiscountType] = useState<'CANCEL_ITEM' | 'DISCOUNT_OVERRIDE'>('DISCOUNT_OVERRIDE')
@@ -845,105 +850,8 @@ export default function DashboardScreen() {
   const hasApiError = sessionsQuery.isError || billsQuery.isError
   const isPaidView = activeSession?.queueState === 'PAID'
 
-  return (
-    <SafeAreaView edges={['top']} style={styles.safeArea}>
-      {/* HEADER ĐEN ROMS */}
-      <View style={styles.topHeader}>
-        <View style={styles.headerTopRow}>
-          <View style={styles.headerBrandCluster}>
-            <View style={styles.brandIconWrap}>
-              <Receipt size={18} color={C.orange} />
-            </View>
-            <Text style={styles.brandTitle}>{t('QUẦY THU NGÂN ROMS', 'ROMS CASHIER POS')}</Text>
-            <View style={styles.counterTag}>
-              <Text style={styles.counterTagText}>{t('MÁY QUẦY 01', 'COUNTER 01')}</Text>
-            </View>
-          </View>
-
-          <View style={styles.headerRightCluster}>
-            <View style={styles.staffBadge}>
-              <UserRound size={13} color={C.orangeBorder} />
-              <Text style={styles.staffBadgeText}>
-                {t('Thu ngân:', 'Cashier:')} {user?.fullName || '—'}
-              </Text>
-              <Text style={styles.clockText}>
-                · {nowClock.toLocaleTimeString(isEnglish ? 'en-US' : 'vi-VN', { hour: '2-digit', minute: '2-digit' })}
-              </Text>
-            </View>
-
-            {activeShift ? (
-              <Pressable
-                disabled={checkOutMutation.isPending}
-                onPress={() => checkOutMutation.mutate(activeShift.id)}
-                style={styles.shiftActiveBtn}
-              >
-                <Clock3 size={13} color="#FDE68A" />
-                <Text style={styles.shiftActiveText}>
-                  {activeShift.shiftAssignment?.shift?.name || t('Trong ca', 'On Shift')} · {t('Kết ca', 'Check Out')}
-                </Text>
-                <LogOut size={12} color="#FFFFFF" />
-              </Pressable>
-            ) : (
-              <Pressable
-                disabled={checkInMutation.isPending}
-                onPress={() => checkInMutation.mutate()}
-                style={styles.shiftCheckInBtn}
-              >
-                <LogIn size={13} color="#FFFFFF" />
-                <Text style={styles.shiftCheckInText}>{t('Vào ca', 'Check In')}</Text>
-              </Pressable>
-            )}
-
-            <View style={[styles.socketBadge, !socketConnected && styles.socketBadgeOff]}>
-              {socketConnected ? <Wifi size={12} color="#86EFAC" /> : <WifiOff size={12} color="#FCA5A5" />}
-              <Text style={[styles.socketBadgeText, !socketConnected && { color: '#FCA5A5' }]}>
-                {socketConnected ? t('Realtime', 'Live') : t('Mất kết nối WS', 'WS Offline')}
-              </Text>
-            </View>
-
-            <Pressable onPress={() => void refreshAll()} style={styles.iconPillBtn} accessibilityLabel={t('Làm mới', 'Refresh')}>
-              <RefreshCw size={15} color="#FFFFFF" />
-            </Pressable>
-
-            <Pressable onPress={toggleLocale} style={styles.iconPillBtn}>
-              <Globe size={14} color={C.orangeBorder} />
-              <Text style={styles.iconPillText}>{locale.toUpperCase()}</Text>
-            </Pressable>
-
-            <Pressable onPress={() => void logout()} style={styles.logoutBtn}>
-              <LogOut size={14} color="#FCA5A5" />
-              <Text style={styles.logoutText}>{t('Đăng xuất', 'Sign Out')}</Text>
-            </Pressable>
-          </View>
-        </View>
-
-        <View style={styles.headerSubRow}>
-          <Pressable
-            onPress={() => setQueueFilter('PAYMENT_REQUESTED')}
-            style={[styles.kpiDarkPill, paymentRequestedList.length > 0 && { borderColor: C.orange }]}
-          >
-            <Bell size={13} color={C.orangeBorder} />
-            <Text style={styles.kpiDarkText}>
-              {paymentRequestedList.length} {t('Bàn chờ thanh toán', 'Payment requests')} · {openSessionsCount}{' '}
-              {t('Phiên mở', 'Open')}
-            </Text>
-          </Pressable>
-          <View style={styles.kpiDarkPill}>
-            <Text style={styles.kpiDarkLabel}>{t('DOANH THU CA HIỆN TẠI:', 'SHIFT REVENUE:')}</Text>
-            <Text style={styles.kpiDarkValue}>{formatCustomerUSD(todayRevenue)}</Text>
-          </View>
-          <Pressable onPress={() => setHistoryVisible(true)} style={styles.historyBtn}>
-            <History size={14} color="#FFFFFF" />
-            <Text style={styles.historyBtnText}>
-              {t('Lịch sử đã thu', 'Paid History')} ({paidBillsToday.length})
-            </Text>
-          </Pressable>
-          <Pressable onPress={() => navigation.navigate(ROUTES.CASHIER.END_OF_DAY)} style={styles.historyBtn}>
-            <Text style={styles.historyBtnText}>{t('Báo cáo cuối ngày', 'EOD Report')}</Text>
-          </Pressable>
-        </View>
-      </View>
-
+  const alertAndNoticeBanners = (
+    <>
       {/* REALTIME PAYMENT CALL BANNER */}
       {paymentAlertBanner ? (
         <View style={styles.paymentCallAlertBar}>
@@ -995,326 +903,517 @@ export default function DashboardScreen() {
           </Pressable>
         </View>
       ) : null}
+    </>
+  )
 
-      {/* 3-COLUMN WORKSPACE */}
-      <View style={[styles.workspace, !isDesktop && styles.workspaceStack]}>
-        {/* COLUMN 1: HÀNG ĐỢI THANH TOÁN */}
-        <View style={[styles.leftCol, !isDesktop && styles.fullWidthCol]}>
-          <View style={styles.colHeaderRow}>
-            <Text style={styles.colHeading}>{t('HÀNG ĐỢI THANH TOÁN', 'PAYMENT QUEUE')}</Text>
-            <View style={styles.openBadge}>
-              <Text style={styles.openBadgeText}>
-                {filteredQueue.length} {t('Phiên', 'Sessions')}
+  const queueListContent = sessionsQuery.isLoading ? (
+    <ActivityIndicator color={C.orange} style={{ marginTop: 24 }} />
+  ) : sessionsQuery.isError ? (
+    <View style={[styles.emptyCard, { backgroundColor: C.redSoft }]}>
+      <Text style={[styles.emptyText, { color: C.red, fontWeight: '700' }]}>
+        {t('Không tải được danh sách phiên bàn từ backend.', 'Failed to load sessions from backend.')}
+      </Text>
+      <Pressable onPress={() => void refreshAll()} style={[styles.retryPillBtn, { marginTop: 8 }]}>
+        <Text style={styles.retryPillText}>{t('Tải lại', 'Retry')}</Text>
+      </Pressable>
+    </View>
+  ) : filteredQueue.length === 0 ? (
+    <View style={styles.emptyCard}>
+      <Text style={styles.emptyText}>
+        {queueFilter === 'PAYMENT_REQUESTED'
+          ? t('Hiện chưa có bàn nào đang yêu cầu thanh toán.', 'No tables requesting payment right now.')
+          : queueFilter === 'PAID'
+            ? t('Chưa có phiên bàn đã thanh toán gần đây.', 'No recently paid sessions.')
+            : t('Hiện không có phiên bàn nào đang hoạt động.', 'No active dining sessions.')}
+      </Text>
+    </View>
+  ) : (
+    filteredQueue.map((sess) => {
+      const selected = activeSession?.sessionId === sess.sessionId
+      const firstOrder = sess.orders[0]
+      return (
+        <Pressable
+          key={sess.sessionId}
+          onPress={() => {
+            setSelectionCleared(false)
+            setSelectedSessionId(sess.sessionId)
+            setSelectedBillId(null)
+            setPromoCodeInput('')
+          }}
+          style={[
+            styles.queueCard,
+            sess.paymentRequested && styles.queueCardPayRequested,
+            selected && styles.queueCardSelected,
+          ]}
+        >
+          <View style={styles.queueCardTop}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+              <Text style={styles.queueTableName}>
+                {t('Bàn', 'Table')} {sess.table?.tableNumber || '—'}
               </Text>
-            </View>
-          </View>
-
-          <View style={styles.searchBox}>
-            <Search size={14} color={C.muted} />
-            <TextInput
-              value={searchTerm}
-              onChangeText={setSearchTerm}
-              placeholder={t('Tìm bàn, mã đơn, tên khách...', 'Search table, order, guest...')}
-              placeholderTextColor={C.muted}
-              style={styles.searchInput}
-            />
-          </View>
-
-          {/* QUEUE STATUS TABS */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={styles.filterScroll}
-            contentContainerStyle={styles.floorTabsRow}
-          >
-            {(
-              [
-                { id: 'ALL_OPEN', label: `${t('Đang mở', 'Open')} (${openSessionsCount})` },
-                { id: 'PAYMENT_REQUESTED', label: `${t('Chờ thanh toán', 'Paying')} (${paymentRequestedList.length})` },
-                { id: 'ACTIVE', label: `${t('Đang phục vụ', 'Serving')} (${activeServingList.length})` },
-                { id: 'PAID', label: `${t('Đã thanh toán', 'Paid')} (${paidSessionsList.length})` },
-              ] as const
-            ).map((tab) => (
-              <Pressable
-                key={tab.id}
-                onPress={() => {
-                  setSelectionCleared(false)
-                  setQueueFilter(tab.id)
-                }}
-                style={[styles.floorTab, queueFilter === tab.id && styles.floorTabActive]}
-              >
-                <Text style={[styles.floorTabText, queueFilter === tab.id && styles.floorTabTextActive]}>
-                  {tab.label}
+              <View style={styles.floorTag}>
+                <Text style={styles.floorTagText}>
+                  {t(`Tầng ${sess.table?.floor ?? 1}`, `F${sess.table?.floor ?? 1}`)}
                 </Text>
-              </Pressable>
-            ))}
-          </ScrollView>
-
-          {/* FLOOR TABS */}
-          {availableFloors.length > 0 ? (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              style={styles.filterScroll}
-              contentContainerStyle={styles.floorTabsRow}
-            >
-              <Pressable
-                onPress={() => {
-                  setSelectionCleared(false)
-                  setSelectedFloor(null)
-                }}
-                style={[styles.floorSubChip, selectedFloor === null && styles.floorSubChipActive]}
-              >
-                <Text style={[styles.floorSubText, selectedFloor === null && styles.floorSubTextActive]}>
-                  {t('Tất cả tầng', 'All floors')}
-                </Text>
-              </Pressable>
-              {availableFloors.map((fl) => (
-                <Pressable
-                  key={fl}
-                  onPress={() => {
-                    setSelectionCleared(false)
-                    setSelectedFloor(fl)
-                  }}
-                  style={[styles.floorSubChip, selectedFloor === fl && styles.floorSubChipActive]}
-                >
-                  <Text style={[styles.floorSubText, selectedFloor === fl && styles.floorSubTextActive]}>
-                    {t(`Tầng ${fl}`, `Floor ${fl}`)}
-                  </Text>
-                </Pressable>
-              ))}
-            </ScrollView>
-          ) : null}
-
-          <ScrollView
-            style={styles.queueScroll}
-            contentContainerStyle={{ gap: 8, paddingBottom: 12 }}
-            refreshControl={<RefreshControl refreshing={sessionsQuery.isRefetching} onRefresh={() => void refreshAll()} tintColor={C.orange} />}
-          >
-            {sessionsQuery.isLoading ? (
-              <ActivityIndicator color={C.orange} style={{ marginTop: 24 }} />
-            ) : sessionsQuery.isError ? (
-              <View style={[styles.emptyCard, { backgroundColor: C.redSoft }]}>
-                <Text style={[styles.emptyText, { color: C.red, fontWeight: '700' }]}>
-                  {t('Không tải được danh sách phiên bàn từ backend.', 'Failed to load sessions from backend.')}
-                </Text>
-                <Pressable onPress={() => void refreshAll()} style={[styles.retryPillBtn, { marginTop: 8 }]}>
-                  <Text style={styles.retryPillText}>{t('Tải lại', 'Retry')}</Text>
-                </Pressable>
               </View>
-            ) : filteredQueue.length === 0 ? (
-              <View style={styles.emptyCard}>
-                <Text style={styles.emptyText}>
-                  {queueFilter === 'PAYMENT_REQUESTED'
-                    ? t('Hiện chưa có bàn nào đang yêu cầu thanh toán.', 'No tables requesting payment right now.')
-                    : queueFilter === 'PAID'
-                      ? t('Chưa có phiên bàn đã thanh toán gần đây.', 'No recently paid sessions.')
-                      : t('Hiện không có phiên bàn nào đang hoạt động.', 'No active dining sessions.')}
+            </View>
+            <Text style={styles.queueItemCount}>
+              {sess.totalItemCount} {t('món', 'items')} · {formatTimeShort(sess.startTime, isEnglish)}
+            </Text>
+          </View>
+
+          <Text style={styles.queueOrderCode} numberOfLines={1}>
+            {sess.sessionCode}
+            {firstOrder ? ` · ${firstOrder.orderCode}` : ''}
+            {sess.customerName ? ` · ${sess.customerName}` : ''}
+          </Text>
+
+          <View style={styles.queueCardBottom}>
+            <Text style={styles.queueAmount}>{formatCustomerUSD(sess.subtotal)}</Text>
+            {sess.queueState === 'PAID' ? (
+              <View style={styles.servedPill}>
+                <Text style={styles.servedPillText}>{t('Đã thanh toán', 'Paid')}</Text>
+              </View>
+            ) : sess.paymentStatus === 'PAID' ? (
+              <View style={styles.servedPill}>
+                <Text style={styles.servedPillText}>{t('Đã thu · Chờ hoàn tất', 'Paid · Ready to close')}</Text>
+              </View>
+            ) : sess.paymentRequested ? (
+              <View style={styles.payCallPill}>
+                <Text style={styles.payCallPillText}>
+                  {t('Đang yêu cầu thanh toán', 'Payment requested')}
                 </Text>
               </View>
             ) : (
-              filteredQueue.map((sess) => {
-                const selected = activeSession?.sessionId === sess.sessionId
-                const firstOrder = sess.orders[0]
-                return (
-                  <Pressable
-                    key={sess.sessionId}
-                    onPress={() => {
-                      setSelectionCleared(false)
-                      setSelectedSessionId(sess.sessionId)
-                      setSelectedBillId(null)
-                      setPromoCodeInput('')
-                    }}
-                    style={[
-                      styles.queueCard,
-                      sess.paymentRequested && styles.queueCardPayRequested,
-                      selected && styles.queueCardSelected,
-                    ]}
-                  >
-                    <View style={styles.queueCardTop}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
-                        <Text style={styles.queueTableName}>
-                          {t('Bàn', 'Table')} {sess.table?.tableNumber || '—'}
-                        </Text>
-                        <View style={styles.floorTag}>
-                          <Text style={styles.floorTagText}>
-                            {t(`Tầng ${sess.table?.floor ?? 1}`, `F${sess.table?.floor ?? 1}`)}
-                          </Text>
-                        </View>
-                      </View>
-                      <Text style={styles.queueItemCount}>
-                        {sess.totalItemCount} {t('món', 'items')} · {formatTimeShort(sess.startTime, isEnglish)}
-                      </Text>
-                    </View>
-
-                    <Text style={styles.queueOrderCode} numberOfLines={1}>
-                      {sess.sessionCode}
-                      {firstOrder ? ` · ${firstOrder.orderCode}` : ''}
-                      {sess.customerName ? ` · ${sess.customerName}` : ''}
-                    </Text>
-
-                    <View style={styles.queueCardBottom}>
-                      <Text style={styles.queueAmount}>{formatCustomerUSD(sess.subtotal)}</Text>
-                      {sess.queueState === 'PAID' ? (
-                        <View style={styles.servedPill}>
-                          <Text style={styles.servedPillText}>{t('Đã thanh toán', 'Paid')}</Text>
-                        </View>
-                      ) : sess.paymentStatus === 'PAID' ? (
-                        <View style={styles.servedPill}>
-                          <Text style={styles.servedPillText}>{t('Đã thu · Chờ hoàn tất', 'Paid · Ready to close')}</Text>
-                        </View>
-                      ) : sess.paymentRequested ? (
-                        <View style={styles.payCallPill}>
-                          <Text style={styles.payCallPillText}>
-                            {t('Đang yêu cầu thanh toán', 'Payment requested')}
-                          </Text>
-                        </View>
-                      ) : (
-                        <View style={[styles.servedPill, !sess.allServed && styles.servingPill]}>
-                          <Text style={[styles.servedPillText, !sess.allServed && { color: C.orangeDark }]}>
-                            {sess.allServed
-                              ? t('✓ Đã lên đủ món', '✓ All served')
-                              : t('Đang phục vụ', 'Serving')}
-                          </Text>
-                        </View>
-                      )}
-                    </View>
-
-                    {sess.paymentRequested && sess.queueState !== 'PAID' && sess.waiterAcknowledged ? (
-                      <Text style={styles.ackMetaText}>
-                        {t('✓ Phục vụ đã tiếp nhận yêu cầu', '✓ Waiter acknowledged')}
-                      </Text>
-                    ) : null}
-                  </Pressable>
-                )
-              })
+              <View style={[styles.servedPill, !sess.allServed && styles.servingPill]}>
+                <Text style={[styles.servedPillText, !sess.allServed && { color: C.orangeDark }]}>
+                  {sess.allServed
+                    ? t('✓ Đã lên đủ món', '✓ All served')
+                    : t('Đang phục vụ', 'Serving')}
+                </Text>
+              </View>
             )}
-          </ScrollView>
-        </View>
+          </View>
 
-        {/* COLUMN 2: CHI TIẾT MÓN & THAO TÁC */}
-        <View style={[styles.centerCol, !isDesktop && styles.fullWidthCol]}>
-          {sessionsQuery.isLoading ? (
-            <ActivityIndicator color={C.orange} style={{ marginTop: 32 }} />
-          ) : !activeSession ? (
-            <View style={styles.emptyCard}>
-              <Text style={styles.emptyText}>
-                {t('Chọn một phiên bàn từ Hàng đợi thanh toán bên trái để xem chi tiết.', 'Select a session from the queue to inspect dishes and checkout.')}
-              </Text>
-            </View>
-          ) : (
-            <>
-              <View style={styles.centerTopBar}>
-                <View style={{ flex: 1, gap: 4 }}>
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-                    <Text style={styles.centerTableTitle}>
-                      {t('Bàn', 'Table')} {activeSession.table?.tableNumber || '—'}
-                    </Text>
-                    <View style={styles.floorTag}>
-                      <Text style={styles.floorTagText}>
-                        {t(`Tầng ${activeSession.table?.floor ?? 1}`, `Floor ${activeSession.table?.floor ?? 1}`)}
-                      </Text>
-                    </View>
-                    <View style={styles.orderCodeBadge}>
-                      <Text style={styles.orderCodeBadgeText}>
-                        {activeSession.sessionCode}
-                        {activeSession.orders[0] ? ` · #${activeSession.orders[0].orderCode}` : ''}
-                      </Text>
-                    </View>
-                    {activeSession.paymentRequested && !isPaidView ? (
-                      <View style={styles.payCallPill}>
-                        <Text style={styles.payCallPillText}>
-                          {t('Đang yêu cầu thanh toán', 'Payment requested')}
-                        </Text>
-                      </View>
-                    ) : null}
-                  </View>
-                  <Text style={styles.centerTableSub}>
-                    {t('Khách hàng:', 'Customer:')}{' '}
-                    <Text style={{ fontWeight: '800', color: C.ink }}>
-                      {activeSession.customerName || t('Khách tại bàn', 'Walk-in guest')}
-                    </Text>
-                    {' · '}
-                    {activeSession.customerCount} {t('khách', 'guests')} ·{' '}
-                    {t('Bắt đầu:', 'Started:')} {formatTimeShort(activeSession.startTime, isEnglish)}
-                    {activeSession.mergeGroup
-                      ? ` · ${t('Ghép:', 'Merged:')} ${activeSession.mergeGroup.tableNumbers.join('+')}`
-                      : ''}
+          {sess.paymentRequested && sess.queueState !== 'PAID' && sess.waiterAcknowledged ? (
+            <Text style={styles.ackMetaText}>
+              {t('✓ Phục vụ đã tiếp nhận yêu cầu', '✓ Waiter acknowledged')}
+            </Text>
+          ) : null}
+        </Pressable>
+      )
+    })
+  )
+
+  const sessionItemsContent = (activeSession?.items ?? []).map((line) => (
+    <View key={line.id} style={styles.itemRow}>
+      <View style={{ flex: 1, gap: 4, paddingRight: 10 }}>
+        <Text style={styles.itemName}>{line.name}</Text>
+        <View style={styles.itemBadgeRow}>
+          <View style={[styles.itemStatusPill, line.itemStatus !== 'SERVED' && { backgroundColor: C.orangeSoft, borderColor: C.orangeBorder }]}>
+            <Text style={[styles.itemStatusText, line.itemStatus !== 'SERVED' && { color: C.orangeDark }]}>
+              {line.itemStatus === 'SERVED'
+                ? t('Đã phục vụ', 'Served')
+                : line.itemStatus === 'READY'
+                  ? t('Sẵn sàng', 'Ready')
+                  : line.itemStatus === 'COOKING'
+                    ? t('Đang nấu', 'Cooking')
+                    : t('Đang chờ', 'Pending')}
+            </Text>
+          </View>
+          <Text style={styles.itemOrderTime}>
+            {line.orderCode} · {formatTimeShort(line.orderCreatedAt, isEnglish)}
+          </Text>
+          {line.notes ? <Text style={styles.itemNotes}>{line.notes}</Text> : null}
+        </View>
+      </View>
+      <Text style={[styles.tdCell, { width: 50, textAlign: 'center', fontWeight: '800' }]}>{line.quantity}</Text>
+      <Text style={[styles.tdCell, { width: 92, textAlign: 'right' }]}>{formatCustomerUSD(line.unitPrice)}</Text>
+      <Text style={[styles.tdCellStrong, { width: 98, textAlign: 'right' }]}>
+        {formatCustomerUSD(line.unitPrice * line.quantity)}
+      </Text>
+    </View>
+  ))
+
+  return (
+    <SafeAreaView edges={isDesktop ? ['top'] : ['top', 'bottom']} style={styles.safeArea}>
+      {/* HEADER ĐEN ROMS */}
+      <View style={[styles.topHeader, !isDesktop && styles.mobileTopHeader]}>
+        {isDesktop ? (
+          <>
+            <View style={styles.headerTopRow}>
+              <View style={styles.headerBrandCluster}>
+                <View style={styles.brandIconWrap}>
+                  <Receipt size={18} color={C.orange} />
+                </View>
+                <Text style={styles.brandTitle}>{t('QUẦY THU NGÂN ROMS', 'ROMS CASHIER POS')}</Text>
+                <View style={styles.counterTag}>
+                  <Text style={styles.counterTagText}>{t('MÁY QUẦY 01', 'COUNTER 01')}</Text>
+                </View>
+              </View>
+
+              <View style={styles.headerRightCluster}>
+                <View style={styles.staffBadge}>
+                  <UserRound size={13} color={C.orangeBorder} />
+                  <Text style={styles.staffBadgeText}>
+                    {t('Thu ngân:', 'Cashier:')} {user?.fullName || '—'}
+                  </Text>
+                  <Text style={styles.clockText}>
+                    · {nowClock.toLocaleTimeString(isEnglish ? 'en-US' : 'vi-VN', { hour: '2-digit', minute: '2-digit' })}
                   </Text>
                 </View>
 
-                {!isPaidView ? (
+                {activeShift ? (
                   <Pressable
-                    onPress={() => {
-                      setDiscountType('DISCOUNT_OVERRIDE')
-                      setDiscountModalVisible(true)
-                    }}
-                    style={styles.approvalReqBtn}
+                    disabled={checkOutMutation.isPending}
+                    onPress={() => checkOutMutation.mutate(activeShift.id)}
+                    style={styles.shiftActiveBtn}
                   >
-                    <Tag size={13} color={C.warn} />
-                    <Text style={styles.approvalReqBtnText}>
-                      {t('Yêu cầu duyệt vượt mức giảm', 'Request Discount Approval')}
+                    <Clock3 size={13} color="#FDE68A" />
+                    <Text style={styles.shiftActiveText}>
+                      {activeShift.shiftAssignment?.shift?.name || t('Trong ca', 'On Shift')} · {t('Kết ca', 'Check Out')}
+                    </Text>
+                    <LogOut size={12} color="#FFFFFF" />
+                  </Pressable>
+                ) : (
+                  <Pressable
+                    disabled={checkInMutation.isPending}
+                    onPress={() => checkInMutation.mutate()}
+                    style={styles.shiftCheckInBtn}
+                  >
+                    <LogIn size={13} color="#FFFFFF" />
+                    <Text style={styles.shiftCheckInText}>{t('Vào ca', 'Check In')}</Text>
+                  </Pressable>
+                )}
+
+                <View style={[styles.socketBadge, !socketConnected && styles.socketBadgeOff]}>
+                  {socketConnected ? <Wifi size={12} color="#86EFAC" /> : <WifiOff size={12} color="#FCA5A5" />}
+                  <Text style={[styles.socketBadgeText, !socketConnected && { color: '#FCA5A5' }]}>
+                    {socketConnected ? t('Realtime', 'Live') : t('Mất kết nối WS', 'WS Offline')}
+                  </Text>
+                </View>
+
+                <Pressable onPress={() => void refreshAll()} style={styles.iconPillBtn} accessibilityLabel={t('Làm mới', 'Refresh')}>
+                  <RefreshCw size={15} color="#FFFFFF" />
+                </Pressable>
+
+                <Pressable onPress={toggleLocale} style={styles.iconPillBtn}>
+                  <Globe size={14} color={C.orangeBorder} />
+                  <Text style={styles.iconPillText}>{locale.toUpperCase()}</Text>
+                </Pressable>
+
+                <Pressable onPress={() => void logout()} style={styles.logoutBtn}>
+                  <LogOut size={14} color="#FCA5A5" />
+                  <Text style={styles.logoutText}>{t('Đăng xuất', 'Sign Out')}</Text>
+                </Pressable>
+              </View>
+            </View>
+
+            <View style={styles.headerSubRow}>
+              <Pressable
+                onPress={() => setQueueFilter('PAYMENT_REQUESTED')}
+                style={[styles.kpiDarkPill, paymentRequestedList.length > 0 && { borderColor: C.orange }]}
+              >
+                <Bell size={13} color={C.orangeBorder} />
+                <Text style={styles.kpiDarkText}>
+                  {paymentRequestedList.length} {t('Bàn chờ thanh toán', 'Payment requests')} · {openSessionsCount}{' '}
+                  {t('Phiên mở', 'Open')}
+                </Text>
+              </Pressable>
+              <View style={styles.kpiDarkPill}>
+                <Text style={styles.kpiDarkLabel}>{t('DOANH THU CA HIỆN TẠI:', 'SHIFT REVENUE:')}</Text>
+                <Text style={styles.kpiDarkValue}>{formatCustomerUSD(todayRevenue)}</Text>
+              </View>
+              <Pressable onPress={() => setHistoryVisible(true)} style={styles.historyBtn}>
+                <History size={14} color="#FFFFFF" />
+                <Text style={styles.historyBtnText}>
+                  {t('Lịch sử đã thu', 'Paid History')} ({paidBillsToday.length})
+                </Text>
+              </Pressable>
+              <Pressable onPress={() => navigation.navigate(ROUTES.CASHIER.END_OF_DAY)} style={styles.historyBtn}>
+                <Text style={styles.historyBtnText}>{t('Báo cáo cuối ngày', 'EOD Report')}</Text>
+              </Pressable>
+            </View>
+          </>
+        ) : (
+          <>
+            <View style={styles.mobileHeaderRow}>
+              <View style={styles.mobileBrandCluster}>
+                <View style={styles.mobileBrandIcon}>
+                  <Receipt size={16} color={C.orange} />
+                </View>
+                <View style={{ flexShrink: 1 }}>
+                  <Text style={styles.mobileBrandTitle} numberOfLines={1}>
+                    {t('THU NGÂN ROMS', 'ROMS CASHIER')}
+                  </Text>
+                  <Text style={styles.mobileBrandSub} numberOfLines={1}>
+                    {user?.fullName || '—'} ·{' '}
+                    {socketConnected ? t('Realtime', 'Live') : t('Offline', 'Offline')}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.mobileHeaderActions}>
+                <Pressable
+                  disabled={activeShift ? checkOutMutation.isPending : checkInMutation.isPending}
+                  onPress={() => (activeShift ? checkOutMutation.mutate(activeShift.id) : checkInMutation.mutate())}
+                  style={styles.mobileShiftBtn}
+                  accessibilityRole="button"
+                >
+                  {activeShift ? <Clock3 size={13} color="#FFFFFF" /> : <LogIn size={13} color="#FFFFFF" />}
+                  <Text style={styles.mobileShiftBtnText}>
+                    {activeShift ? t('Kết ca', 'Check Out') : t('Vào ca', 'Check In')}
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={() => void refreshAll()}
+                  style={styles.mobileIconBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('Làm mới', 'Refresh')}
+                >
+                  <RefreshCw size={16} color="#FFFFFF" />
+                </Pressable>
+
+                <Pressable
+                  onPress={() => setMobileMenuVisible(true)}
+                  style={styles.mobileIconBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('Mở menu', 'Open menu')}
+                >
+                  <Menu size={18} color="#FFFFFF" />
+                </Pressable>
+              </View>
+            </View>
+
+            <View style={styles.mobileSummaryStrip}>
+              <Pressable
+                onPress={() => {
+                  setSelectionCleared(false)
+                  setQueueFilter('PAYMENT_REQUESTED')
+                }}
+                style={[styles.mobileKpiChip, paymentRequestedList.length > 0 && { borderColor: C.orange }]}
+              >
+                <Bell size={12} color={C.orangeBorder} />
+                <Text style={styles.mobileKpiChipText} numberOfLines={1}>
+                  {paymentRequestedList.length} {t('Chờ TT', 'Paying')} · {openSessionsCount} {t('Mở', 'Open')}
+                </Text>
+              </Pressable>
+
+              <View style={styles.mobileRevenueChip}>
+                <Text style={styles.mobileRevenueLabel}>{t('Ca:', 'Shift:')}</Text>
+                <Text style={styles.mobileRevenueVal}>{formatCustomerUSD(todayRevenue)}</Text>
+              </View>
+            </View>
+          </>
+        )}
+      </View>
+
+      {(() => {
+        const workspaceColumns = (
+          <>
+            {/* COLUMN 1: HÀNG ĐỢI THANH TOÁN */}
+            <View style={[styles.leftCol, !isDesktop && styles.fullWidthCol]}>
+              <View style={styles.colHeaderRow}>
+                <Text style={styles.colHeading}>{t('HÀNG ĐỢI THANH TOÁN', 'PAYMENT QUEUE')}</Text>
+                <View style={styles.openBadge}>
+                  <Text style={styles.openBadgeText}>
+                    {filteredQueue.length} {t('Phiên', 'Sessions')}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.searchBox}>
+                <Search size={14} color={C.muted} />
+                <TextInput
+                  value={searchTerm}
+                  onChangeText={setSearchTerm}
+                  placeholder={t('Tìm bàn, mã đơn, tên khách...', 'Search table, order, guest...')}
+                  placeholderTextColor={C.muted}
+                  style={styles.searchInput}
+                />
+              </View>
+
+              {/* QUEUE STATUS TABS */}
+              <ScrollView
+                horizontal
+                nestedScrollEnabled
+                showsHorizontalScrollIndicator={false}
+                style={styles.filterScroll}
+                contentContainerStyle={styles.floorTabsRow}
+              >
+                {(
+                  [
+                    { id: 'ALL_OPEN', label: `${t('Đang mở', 'Open')} (${openSessionsCount})` },
+                    { id: 'PAYMENT_REQUESTED', label: `${t('Chờ thanh toán', 'Paying')} (${paymentRequestedList.length})` },
+                    { id: 'ACTIVE', label: `${t('Đang phục vụ', 'Serving')} (${activeServingList.length})` },
+                    { id: 'PAID', label: `${t('Đã thanh toán', 'Paid')} (${paidSessionsList.length})` },
+                  ] as const
+                ).map((tab) => (
+                  <Pressable
+                    key={tab.id}
+                    onPress={() => {
+                      setSelectionCleared(false)
+                      setQueueFilter(tab.id)
+                    }}
+                    style={[styles.floorTab, queueFilter === tab.id && styles.floorTabActive]}
+                  >
+                    <Text style={[styles.floorTabText, queueFilter === tab.id && styles.floorTabTextActive]}>
+                      {tab.label}
                     </Text>
                   </Pressable>
-                ) : null}
-              </View>
-
-              <View style={styles.tableHeadRow}>
-                <Text style={[styles.thCell, { flex: 1, paddingRight: 10 }]}>{t('MÓN ĂN & TÙY CHỌN', 'DISH & NOTES')}</Text>
-                <Text style={[styles.thCell, { width: 50, textAlign: 'center' }]}>{t('SL', 'QTY')}</Text>
-                <Text style={[styles.thCell, { width: 92, textAlign: 'right' }]}>{t('ĐƠN GIÁ', 'PRICE')}</Text>
-                <Text style={[styles.thCell, { width: 98, textAlign: 'right' }]}>{t('THÀNH TIỀN', 'TOTAL')}</Text>
-              </View>
-
-              <ScrollView style={styles.itemsScroll} contentContainerStyle={{ paddingBottom: 8 }}>
-                {activeSession.items.map((line) => (
-                  <View key={line.id} style={styles.itemRow}>
-                    <View style={{ flex: 1, gap: 4, paddingRight: 10 }}>
-                      <Text style={styles.itemName}>{line.name}</Text>
-                      <View style={styles.itemBadgeRow}>
-                        <View style={[styles.itemStatusPill, line.itemStatus !== 'SERVED' && { backgroundColor: C.orangeSoft, borderColor: C.orangeBorder }]}>
-                          <Text style={[styles.itemStatusText, line.itemStatus !== 'SERVED' && { color: C.orangeDark }]}>
-                            {line.itemStatus === 'SERVED'
-                              ? t('Đã phục vụ', 'Served')
-                              : line.itemStatus === 'READY'
-                                ? t('Sẵn sàng', 'Ready')
-                                : line.itemStatus === 'COOKING'
-                                  ? t('Đang nấu', 'Cooking')
-                                  : t('Đang chờ', 'Pending')}
-                          </Text>
-                        </View>
-                        <Text style={styles.itemOrderTime}>
-                          {line.orderCode} · {formatTimeShort(line.orderCreatedAt, isEnglish)}
-                        </Text>
-                        {line.notes ? <Text style={styles.itemNotes}>{line.notes}</Text> : null}
-                      </View>
-                    </View>
-                    <Text style={[styles.tdCell, { width: 50, textAlign: 'center', fontWeight: '800' }]}>{line.quantity}</Text>
-                    <Text style={[styles.tdCell, { width: 92, textAlign: 'right' }]}>{formatCustomerUSD(line.unitPrice)}</Text>
-                    <Text style={[styles.tdCellStrong, { width: 98, textAlign: 'right' }]}>
-                      {formatCustomerUSD(line.unitPrice * line.quantity)}
-                    </Text>
-                  </View>
                 ))}
               </ScrollView>
 
-              <View style={styles.centerFooter}>
-                <Text style={styles.footerMuted}>
-                  {t('Tổng số lượng món:', 'Total qty:')}{' '}
-                  <Text style={{ color: C.ink, fontWeight: '800' }}>{activeSession.totalItemCount}</Text> (
-                  {activeSession.itemLineCount} {t('dòng', 'lines')})
-                </Text>
-                <Text style={styles.footerMuted}>
-                  {t('Tạm tính hóa đơn:', 'Bill subtotal:')}{' '}
-                  <Text style={styles.footerTotal}>{formatCustomerUSD(activeSession.subtotal)}</Text>
-                </Text>
-              </View>
-            </>
-          )}
-        </View>
+              {/* FLOOR TABS */}
+              {availableFloors.length > 0 ? (
+                <ScrollView
+                  horizontal
+                  nestedScrollEnabled
+                  showsHorizontalScrollIndicator={false}
+                  style={styles.filterScroll}
+                  contentContainerStyle={styles.floorTabsRow}
+                >
+                  <Pressable
+                    onPress={() => {
+                      setSelectionCleared(false)
+                      setSelectedFloor(null)
+                    }}
+                    style={[styles.floorSubChip, selectedFloor === null && styles.floorSubChipActive]}
+                  >
+                    <Text style={[styles.floorSubText, selectedFloor === null && styles.floorSubTextActive]}>
+                      {t('Tất cả tầng', 'All floors')}
+                    </Text>
+                  </Pressable>
+                  {availableFloors.map((fl) => (
+                    <Pressable
+                      key={fl}
+                      onPress={() => {
+                        setSelectionCleared(false)
+                        setSelectedFloor(fl)
+                      }}
+                      style={[styles.floorSubChip, selectedFloor === fl && styles.floorSubChipActive]}
+                    >
+                      <Text style={[styles.floorSubText, selectedFloor === fl && styles.floorSubTextActive]}>
+                        {t(`Tầng ${fl}`, `Floor ${fl}`)}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+              ) : null}
 
-        {/* COLUMN 3: QUYẾT TOÁN & ƯU ĐÃI */}
-        <View style={[styles.rightCol, !isDesktop && styles.fullWidthCol]}>
+              {isDesktop ? (
+                <ScrollView
+                  style={styles.queueScroll}
+                  contentContainerStyle={{ gap: 8, paddingBottom: 12 }}
+                  refreshControl={<RefreshControl refreshing={sessionsQuery.isRefetching} onRefresh={() => void refreshAll()} tintColor={C.orange} />}
+                >
+                  {queueListContent}
+                </ScrollView>
+              ) : (
+                <View style={styles.mobileInnerList}>{queueListContent}</View>
+              )}
+            </View>
+
+            {/* COLUMN 2: CHI TIẾT MÓN & THAO TÁC */}
+            <View style={[styles.centerCol, !isDesktop && styles.fullWidthCol]}>
+              {sessionsQuery.isLoading ? (
+                <ActivityIndicator color={C.orange} style={{ marginTop: 32 }} />
+              ) : !activeSession ? (
+                <View style={styles.emptyCard}>
+                  <Text style={styles.emptyText}>
+                    {t('Chọn một phiên bàn từ Hàng đợi thanh toán bên trái để xem chi tiết.', 'Select a session from the queue to inspect dishes and checkout.')}
+                  </Text>
+                </View>
+              ) : (
+                <>
+                  <View style={styles.centerTopBar}>
+                    <View style={{ flex: 1, gap: 4 }}>
+                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                        <Text style={styles.centerTableTitle}>
+                          {t('Bàn', 'Table')} {activeSession.table?.tableNumber || '—'}
+                        </Text>
+                        <View style={styles.floorTag}>
+                          <Text style={styles.floorTagText}>
+                            {t(`Tầng ${activeSession.table?.floor ?? 1}`, `Floor ${activeSession.table?.floor ?? 1}`)}
+                          </Text>
+                        </View>
+                        <View style={styles.orderCodeBadge}>
+                          <Text style={styles.orderCodeBadgeText}>
+                            {activeSession.sessionCode}
+                            {activeSession.orders[0] ? ` · #${activeSession.orders[0].orderCode}` : ''}
+                          </Text>
+                        </View>
+                        {activeSession.paymentRequested && !isPaidView ? (
+                          <View style={styles.payCallPill}>
+                            <Text style={styles.payCallPillText}>
+                              {t('Đang yêu cầu thanh toán', 'Payment requested')}
+                            </Text>
+                          </View>
+                        ) : null}
+                      </View>
+                      <Text style={styles.centerTableSub}>
+                        {t('Khách hàng:', 'Customer:')}{' '}
+                        <Text style={{ fontWeight: '800', color: C.ink }}>
+                          {activeSession.customerName || t('Khách tại bàn', 'Walk-in guest')}
+                        </Text>
+                        {' · '}
+                        {activeSession.customerCount} {t('khách', 'guests')} ·{' '}
+                        {t('Bắt đầu:', 'Started:')} {formatTimeShort(activeSession.startTime, isEnglish)}
+                        {activeSession.mergeGroup
+                          ? ` · ${t('Ghép:', 'Merged:')} ${activeSession.mergeGroup.tableNumbers.join('+')}`
+                          : ''}
+                      </Text>
+                    </View>
+
+                    {!isPaidView ? (
+                      <Pressable
+                        onPress={() => {
+                          setDiscountType('DISCOUNT_OVERRIDE')
+                          setDiscountModalVisible(true)
+                        }}
+                        style={styles.approvalReqBtn}
+                      >
+                        <Tag size={13} color={C.warn} />
+                        <Text style={styles.approvalReqBtnText}>
+                          {t('Yêu cầu duyệt vượt mức giảm', 'Request Discount Approval')}
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+
+                  <View style={styles.tableHeadRow}>
+                    <Text style={[styles.thCell, { flex: 1, paddingRight: 10 }]}>{t('MÓN ĂN & TÙY CHỌN', 'DISH & NOTES')}</Text>
+                    <Text style={[styles.thCell, { width: 50, textAlign: 'center' }]}>{t('SL', 'QTY')}</Text>
+                    <Text style={[styles.thCell, { width: 92, textAlign: 'right' }]}>{t('ĐƠN GIÁ', 'PRICE')}</Text>
+                    <Text style={[styles.thCell, { width: 98, textAlign: 'right' }]}>{t('THÀNH TIỀN', 'TOTAL')}</Text>
+                  </View>
+
+                  {isDesktop ? (
+                    <ScrollView style={styles.itemsScroll} contentContainerStyle={{ paddingBottom: 8 }}>
+                      {sessionItemsContent}
+                    </ScrollView>
+                  ) : (
+                    <View style={styles.mobileItemsList}>{sessionItemsContent}</View>
+                  )}
+
+                  <View style={styles.centerFooter}>
+                    <Text style={styles.footerMuted}>
+                      {t('Tổng số lượng món:', 'Total qty:')}{' '}
+                      <Text style={{ color: C.ink, fontWeight: '800' }}>{activeSession.totalItemCount}</Text> (
+                      {activeSession.itemLineCount} {t('dòng', 'lines')})
+                    </Text>
+                    <Text style={styles.footerMuted}>
+                      {t('Tạm tính hóa đơn:', 'Bill subtotal:')}{' '}
+                      <Text style={styles.footerTotal}>{formatCustomerUSD(activeSession.subtotal)}</Text>
+                    </Text>
+                  </View>
+                </>
+              )}
+            </View>
+
+            {/* COLUMN 3: QUYẾT TOÁN & ƯU ĐÃI */}
+            <View style={[styles.rightCol, !isDesktop && styles.fullWidthCol]}>
           <Text style={styles.colHeading}>{t('QUYẾT TOÁN & ƯU ĐÃI', 'SETTLEMENT & PROMOTIONS')}</Text>
 
           {/* KHÁCH HÀNG THÀNH VIÊN */}
@@ -1529,11 +1628,37 @@ export default function DashboardScreen() {
             </Text>
           </View>
         </View>
-      </View>
+          </>
+        )
+
+        return isDesktop ? (
+          <>
+            {alertAndNoticeBanners}
+            <View style={styles.workspace}>{workspaceColumns}</View>
+          </>
+        ) : (
+          <ScrollView
+            style={styles.mobileWorkspaceScroll}
+            contentContainerStyle={styles.mobileWorkspaceContent}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator
+            refreshControl={
+              <RefreshControl
+                refreshing={sessionsQuery.isRefetching}
+                onRefresh={() => void refreshAll()}
+                tintColor={C.orange}
+              />
+            }
+          >
+            {alertAndNoticeBanners}
+            <View style={[styles.workspace, styles.workspaceStack]}>{workspaceColumns}</View>
+          </ScrollView>
+        )
+      })()}
 
       {/* MODAL 1: TÁCH HÓA ĐƠN (THEO SỐ KHÁCH / THEO TỪNG MÓN) */}
       <Modal visible={splitModalVisible} transparent animationType="fade" onRequestClose={() => setSplitModalVisible(false)}>
-        <View style={styles.modalBackdrop}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <View style={styles.modalHead}>
               <View style={{ flex: 1 }}>
@@ -1547,65 +1672,67 @@ export default function DashboardScreen() {
               </Pressable>
             </View>
 
-            <View style={styles.balanceBanner}>
-              <Text style={styles.balanceBannerText}>
-                {t('Số dư còn lại:', 'Remaining balance:')} {formatCustomerUSD(displayRemainingDue)}
-              </Text>
-            </View>
-
-            <View style={styles.splitTabRow}>
-              <Pressable
-                onPress={() => setSplitTab('EQUAL')}
-                style={[styles.splitTabBtn, splitTab === 'EQUAL' && styles.splitTabBtnActive]}
-              >
-                <Text style={[styles.splitTabText, splitTab === 'EQUAL' && styles.splitTabTextActive]}>
-                  {t('Chia đều theo số khách', 'Split evenly by guests')}
+            <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ gap: 12 }} keyboardShouldPersistTaps="handled">
+              <View style={styles.balanceBanner}>
+                <Text style={styles.balanceBannerText}>
+                  {t('Số dư còn lại:', 'Remaining balance:')} {formatCustomerUSD(displayRemainingDue)}
                 </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => setSplitTab('BY_ITEM')}
-                style={[styles.splitTabBtn, splitTab === 'BY_ITEM' && styles.splitTabBtnActive]}
-              >
-                <Text style={[styles.splitTabText, splitTab === 'BY_ITEM' && styles.splitTabTextActive]}>
-                  {t('Tách theo từng món', 'Split by items')}
-                </Text>
-              </Pressable>
-            </View>
-
-            {splitTab === 'EQUAL' ? (
-              <View style={{ gap: 8 }}>
-                <Text style={styles.fieldLabel}>{t('Số lượng khách', 'Number of guests')}</Text>
-                <TextInput
-                  value={splitGuestCount}
-                  onChangeText={setSplitGuestCount}
-                  keyboardType="number-pad"
-                  style={styles.modalInput}
-                />
-                {Number(splitGuestCount) >= 2 ? (
-                  <Text style={styles.helperText}>
-                    {t('Mỗi khách dự kiến:', 'Per guest approx:')}{' '}
-                    {formatCustomerUSD(displayRemainingDue / Number(splitGuestCount))}
-                  </Text>
-                ) : null}
               </View>
-            ) : (
-              <ScrollView style={{ maxHeight: 240 }} contentContainerStyle={{ gap: 8 }}>
-                {(activeSession?.items ?? []).map((line) => (
-                  <View key={line.id} style={styles.splitItemRow}>
-                    <Text style={{ flex: 1, fontSize: 13, fontWeight: '700', color: C.ink }}>
-                      {line.name} · {formatCustomerUSD(line.unitPrice)} × {line.quantity}
+
+              <View style={styles.splitTabRow}>
+                <Pressable
+                  onPress={() => setSplitTab('EQUAL')}
+                  style={[styles.splitTabBtn, splitTab === 'EQUAL' && styles.splitTabBtnActive]}
+                >
+                  <Text style={[styles.splitTabText, splitTab === 'EQUAL' && styles.splitTabTextActive]}>
+                    {t('Chia đều theo số khách', 'Split evenly by guests')}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => setSplitTab('BY_ITEM')}
+                  style={[styles.splitTabBtn, splitTab === 'BY_ITEM' && styles.splitTabBtnActive]}
+                >
+                  <Text style={[styles.splitTabText, splitTab === 'BY_ITEM' && styles.splitTabTextActive]}>
+                    {t('Tách theo từng món', 'Split by items')}
+                  </Text>
+                </Pressable>
+              </View>
+
+              {splitTab === 'EQUAL' ? (
+                <View style={{ gap: 8 }}>
+                  <Text style={styles.fieldLabel}>{t('Số lượng khách', 'Number of guests')}</Text>
+                  <TextInput
+                    value={splitGuestCount}
+                    onChangeText={setSplitGuestCount}
+                    keyboardType="number-pad"
+                    style={styles.modalInput}
+                  />
+                  {Number(splitGuestCount) >= 2 ? (
+                    <Text style={styles.helperText}>
+                      {t('Mỗi khách dự kiến:', 'Per guest approx:')}{' '}
+                      {formatCustomerUSD(displayRemainingDue / Number(splitGuestCount))}
                     </Text>
-                    <TextInput
-                      value={splitItemQtys[line.id] ?? ''}
-                      onChangeText={(val) => setSplitItemQtys((prev) => ({ ...prev, [line.id]: val }))}
-                      keyboardType="number-pad"
-                      placeholder="0"
-                      style={styles.splitQtyInput}
-                    />
-                  </View>
-                ))}
-              </ScrollView>
-            )}
+                  ) : null}
+                </View>
+              ) : (
+                <View style={{ gap: 8 }}>
+                  {(activeSession?.items ?? []).map((line) => (
+                    <View key={line.id} style={styles.splitItemRow}>
+                      <Text style={{ flex: 1, fontSize: 13, fontWeight: '700', color: C.ink }}>
+                        {line.name} · {formatCustomerUSD(line.unitPrice)} × {line.quantity}
+                      </Text>
+                      <TextInput
+                        value={splitItemQtys[line.id] ?? ''}
+                        onChangeText={(val) => setSplitItemQtys((prev) => ({ ...prev, [line.id]: val }))}
+                        keyboardType="number-pad"
+                        placeholder="0"
+                        style={styles.splitQtyInput}
+                      />
+                    </View>
+                  ))}
+                </View>
+              )}
+            </ScrollView>
 
             <View style={styles.modalActionsRow}>
               <Pressable onPress={() => setSplitModalVisible(false)} style={styles.modalCancelBtn}>
@@ -1624,12 +1751,12 @@ export default function DashboardScreen() {
               </Pressable>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* MODAL 2: CHUYỂN QUẢN LÝ PHÊ DUYỆT (GIẢM GIÁ / HỦY MÓN) */}
       <Modal visible={discountModalVisible} transparent animationType="fade" onRequestClose={() => setDiscountModalVisible(false)}>
-        <View style={styles.modalBackdrop}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.modalBackdrop}>
           <View style={styles.modalCardNoPad}>
             <View style={styles.modalDarkHeader}>
               <Text style={styles.modalDarkTitle}>{t('CHUYỂN QUẢN LÝ PHÊ DUYỆT', 'MANAGER APPROVAL REQUEST')}</Text>
@@ -1637,7 +1764,7 @@ export default function DashboardScreen() {
                 <X size={18} color="#FFFFFF" />
               </Pressable>
             </View>
-            <View style={{ padding: 18, gap: 12 }}>
+            <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ padding: 18, gap: 12 }} keyboardShouldPersistTaps="handled">
               <Text style={styles.fieldLabel}>{t('LOẠI YÊU CẦU PHÊ DUYỆT:', 'REQUEST TYPE:')}</Text>
               <View style={{ flexDirection: 'row', gap: 10 }}>
                 <Pressable
@@ -1728,28 +1855,28 @@ export default function DashboardScreen() {
                   style={styles.modalInput}
                 />
               </View>
+            </ScrollView>
 
-              <View style={styles.modalActionsRow}>
-                <Pressable onPress={() => setDiscountModalVisible(false)} style={styles.modalCancelBtn}>
-                  <Text style={styles.modalCancelText}>{t('Hủy bỏ', 'Cancel')}</Text>
-                </Pressable>
-                <Pressable
-                  disabled={requestDiscountMutation.isPending}
-                  onPress={() => requestDiscountMutation.mutate()}
-                  style={[styles.modalPrimaryBtn, requestDiscountMutation.isPending && { opacity: 0.55 }]}
-                >
-                  <Send size={14} color="#FFFFFF" />
-                  <Text style={styles.modalPrimaryText}>{t('Gửi tới Hàng đợi Quản lý', 'Send to Manager Queue')}</Text>
-                </Pressable>
-              </View>
+            <View style={[styles.modalActionsRow, { paddingHorizontal: 18, paddingBottom: 16 }]}>
+              <Pressable onPress={() => setDiscountModalVisible(false)} style={styles.modalCancelBtn}>
+                <Text style={styles.modalCancelText}>{t('Hủy bỏ', 'Cancel')}</Text>
+              </Pressable>
+              <Pressable
+                disabled={requestDiscountMutation.isPending}
+                onPress={() => requestDiscountMutation.mutate()}
+                style={[styles.modalPrimaryBtn, requestDiscountMutation.isPending && { opacity: 0.55 }]}
+              >
+                <Send size={14} color="#FFFFFF" />
+                <Text style={styles.modalPrimaryText}>{t('Gửi tới Hàng đợi Quản lý', 'Send to Manager Queue')}</Text>
+              </Pressable>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* MODAL 3: CHỌN PHƯƠNG THỨC THANH TOÁN */}
       <Modal visible={paymentModalVisible} transparent animationType="fade" onRequestClose={() => setPaymentModalVisible(false)}>
-        <View style={styles.modalBackdrop}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.modalBackdrop}>
           <View style={styles.modalCardNoPad}>
             <View style={styles.modalDarkHeader}>
               <View style={{ flex: 1 }}>
@@ -1787,7 +1914,7 @@ export default function DashboardScreen() {
               })}
             </View>
 
-            <ScrollView style={{ maxHeight: 420 }} contentContainerStyle={{ padding: 18, gap: 14 }}>
+            <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ padding: 18, gap: 14 }} keyboardShouldPersistTaps="handled">
               {paymentTab === 'CASH' ? (
                 <>
                   <View style={styles.dueBox}>
@@ -1941,7 +2068,7 @@ export default function DashboardScreen() {
               </Pressable>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* MODAL 4: BIÊN LAI ĐÃ THANH TOÁN, QR TRA CỨU & IN HÓA ĐƠN */}
@@ -1967,7 +2094,7 @@ export default function DashboardScreen() {
               </Pressable>
             </View>
             {receiptData ? (
-              <ScrollView showsVerticalScrollIndicator contentContainerStyle={{ gap: 10, paddingBottom: 4 }}>
+              <ScrollView style={{ flexShrink: 1 }} showsVerticalScrollIndicator contentContainerStyle={{ gap: 10, paddingBottom: 4 }}>
                 <View style={styles.receiptMetaCard}>
                   <View style={styles.receiptMetaRow}>
                     <Text style={styles.receiptMetaLabel}>{t('Mã hóa đơn:', 'Bill Code:')}</Text>
@@ -2128,7 +2255,7 @@ export default function DashboardScreen() {
                 <X size={18} color={C.ink} />
               </Pressable>
             </View>
-            <ScrollView style={{ maxHeight: 360 }} contentContainerStyle={{ gap: 8 }}>
+            <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ gap: 8 }}>
               {paidBillsToday.length === 0 ? (
                 <Text style={styles.emptyText}>{t('Chưa có hóa đơn đã thu nào trong hôm nay.', 'No paid bills recorded today.')}</Text>
               ) : (
@@ -2160,6 +2287,95 @@ export default function DashboardScreen() {
             </Pressable>
           </View>
         </View>
+      </Modal>
+
+      {/* MOBILE MENU SHEET (IOS / COMPACT HEADER OVERFLOW) */}
+      <Modal
+        visible={!isDesktop && mobileMenuVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setMobileMenuVisible(false)}
+      >
+        <Pressable style={styles.mobileMenuBackdrop} onPress={() => setMobileMenuVisible(false)}>
+          <Pressable style={styles.mobileMenuCard} onPress={() => undefined}>
+            <View style={styles.mobileMenuHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.mobileMenuTitle}>{t('Menu Thu ngân ROMS', 'ROMS Cashier Menu')}</Text>
+                <Text style={styles.mobileMenuSub}>
+                  {t('Máy quầy 01', 'Counter 01')} ·{' '}
+                  {nowClock.toLocaleTimeString(isEnglish ? 'en-US' : 'vi-VN', { hour: '2-digit', minute: '2-digit' })}
+                </Text>
+              </View>
+              <Pressable onPress={() => setMobileMenuVisible(false)} style={styles.closeIconBtn}>
+                <X size={18} color={C.ink} />
+              </Pressable>
+            </View>
+
+            <View style={styles.mobileMenuInfoBox}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <UserRound size={15} color={C.orangeDark} />
+                <Text style={styles.mobileMenuInfoText}>{user?.fullName || '—'}</Text>
+              </View>
+              <View style={[styles.mobileMenuStatusPill, !socketConnected && { backgroundColor: C.redSoft, borderColor: C.redBorder }]}>
+                {socketConnected ? <Wifi size={12} color={C.success} /> : <WifiOff size={12} color={C.red} />}
+                <Text style={[styles.mobileMenuStatusText, !socketConnected && { color: C.red }]}>
+                  {socketConnected ? t('Realtime', 'Live') : t('Mất kết nối WS', 'WS Offline')}
+                </Text>
+              </View>
+            </View>
+
+            <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ gap: 8 }}>
+              <Pressable
+                onPress={() => {
+                  setMobileMenuVisible(false)
+                  setHistoryVisible(true)
+                }}
+                style={styles.mobileMenuItem}
+              >
+                <History size={17} color={C.ink} />
+                <Text style={styles.mobileMenuItemText}>
+                  {t('Lịch sử đã thu', 'Paid History')} ({paidBillsToday.length})
+                </Text>
+              </Pressable>
+
+              <Pressable
+                onPress={() => {
+                  setMobileMenuVisible(false)
+                  navigation.navigate(ROUTES.CASHIER.END_OF_DAY)
+                }}
+                style={styles.mobileMenuItem}
+              >
+                <BarChart3 size={17} color={C.ink} />
+                <Text style={styles.mobileMenuItemText}>{t('Báo cáo cuối ngày', 'End-of-Day Report')}</Text>
+              </Pressable>
+
+              <Pressable
+                onPress={() => {
+                  toggleLocale()
+                }}
+                style={styles.mobileMenuItem}
+              >
+                <Globe size={17} color={C.orangeDark} />
+                <Text style={styles.mobileMenuItemText}>
+                  {t('Ngôn ngữ:', 'Language:')} {locale.toUpperCase()}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                onPress={() => {
+                  setMobileMenuVisible(false)
+                  void logout()
+                }}
+                style={[styles.mobileMenuItem, styles.mobileMenuItemDanger]}
+              >
+                <LogOut size={17} color={C.red} />
+                <Text style={[styles.mobileMenuItemText, { color: C.red }]}>
+                  {t('Đăng xuất tài khoản', 'Sign Out')}
+                </Text>
+              </Pressable>
+            </ScrollView>
+          </Pressable>
+        </Pressable>
       </Modal>
     </SafeAreaView>
   )
@@ -2297,6 +2513,135 @@ const styles = StyleSheet.create({
   },
   historyBtnText: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' },
 
+  mobileTopHeader: { paddingHorizontal: 12, paddingVertical: 8, gap: 7 },
+  mobileHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  mobileBrandCluster: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, minWidth: 0 },
+  mobileBrandIcon: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    backgroundColor: C.headerSurface,
+    borderWidth: 1,
+    borderColor: C.headerBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  mobileBrandTitle: { color: '#FFFFFF', fontSize: 14, fontWeight: '900', letterSpacing: 0.2 },
+  mobileBrandSub: { color: '#A1A1AA', fontSize: 11, fontWeight: '600' },
+  mobileHeaderActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  mobileShiftBtn: {
+    height: 34,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    backgroundColor: C.orange,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  mobileShiftBtnText: { color: '#FFFFFF', fontSize: 11, fontWeight: '800' },
+  mobileIconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 8,
+    backgroundColor: C.headerSurface,
+    borderWidth: 1,
+    borderColor: C.headerBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  mobileSummaryStrip: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  mobileKpiChip: {
+    flex: 1,
+    minHeight: 30,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+    backgroundColor: C.headerSurface,
+    borderWidth: 1,
+    borderColor: C.headerBorder,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  mobileKpiChipText: { color: C.orangeBorder, fontSize: 11, fontWeight: '800', flexShrink: 1 },
+  mobileRevenueChip: {
+    minHeight: 30,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+    backgroundColor: C.headerSurface,
+    borderWidth: 1,
+    borderColor: C.headerBorder,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  mobileRevenueLabel: { color: '#A1A1AA', fontSize: 10, fontWeight: '800' },
+  mobileRevenueVal: { color: '#FFFFFF', fontSize: 12, fontWeight: '900' },
+  mobileMenuBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(23,23,23,0.55)',
+    justifyContent: 'flex-start',
+    alignItems: 'flex-end',
+    paddingTop: 64,
+    paddingHorizontal: 14,
+  },
+  mobileMenuCard: {
+    width: '100%',
+    maxWidth: 340,
+    maxHeight: '80%',
+    backgroundColor: C.white,
+    borderRadius: 16,
+    padding: 16,
+    gap: 12,
+    borderWidth: 1,
+    borderColor: C.border,
+  },
+  mobileMenuHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  mobileMenuTitle: { fontSize: 15, fontWeight: '900', color: C.ink },
+  mobileMenuSub: { fontSize: 11, color: C.muted, fontWeight: '600', marginTop: 1 },
+  mobileMenuInfoBox: {
+    padding: 11,
+    borderRadius: 10,
+    backgroundColor: C.bg,
+    borderWidth: 1,
+    borderColor: C.border,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  mobileMenuInfoText: { fontSize: 13, fontWeight: '800', color: C.ink },
+  mobileMenuStatusPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: C.successSoft,
+    borderWidth: 1,
+    borderColor: C.successBorder,
+  },
+  mobileMenuStatusText: { fontSize: 10, fontWeight: '800', color: C.success },
+  mobileMenuItem: {
+    minHeight: 46,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: C.border,
+    backgroundColor: C.white,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  mobileMenuItemDanger: {
+    backgroundColor: C.redSoft,
+    borderColor: C.redBorder,
+  },
+  mobileMenuItemText: { fontSize: 13, fontWeight: '800', color: C.ink },
+
   paymentCallAlertBar: {
     backgroundColor: C.orange,
     paddingHorizontal: 16,
@@ -2333,8 +2678,12 @@ const styles = StyleSheet.create({
   retryPillText: { color: '#FFFFFF', fontSize: 11, fontWeight: '800' },
 
   workspace: { flex: 1, flexDirection: 'row', padding: 12, gap: 12 },
-  workspaceStack: { flexDirection: 'column' },
+  mobileWorkspaceScroll: { flex: 1 },
+  mobileWorkspaceContent: { paddingBottom: 32 },
+  workspaceStack: { flex: undefined, flexDirection: 'column' },
   fullWidthCol: { width: '100%', flex: undefined },
+  mobileInnerList: { gap: 8, paddingBottom: 4 },
+  mobileItemsList: { paddingBottom: 4 },
 
   leftCol: {
     width: 300,
@@ -2620,8 +2969,8 @@ const styles = StyleSheet.create({
   emptyText: { fontSize: 12, color: C.muted, textAlign: 'center' },
 
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(23,23,23,0.55)', alignItems: 'center', justifyContent: 'center', padding: 14 },
-  modalCard: { width: '100%', maxWidth: 520, backgroundColor: C.white, borderRadius: 16, padding: 18, gap: 14 },
-  modalCardNoPad: { width: '100%', maxWidth: 560, backgroundColor: C.white, borderRadius: 16, overflow: 'hidden' },
+  modalCard: { width: '100%', maxWidth: 520, maxHeight: '90%', backgroundColor: C.white, borderRadius: 16, padding: 18, gap: 14 },
+  modalCardNoPad: { width: '100%', maxWidth: 560, maxHeight: '90%', backgroundColor: C.white, borderRadius: 16, overflow: 'hidden' },
   modalHead: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 },
   modalTitle: { fontSize: 16, fontWeight: '900', color: C.ink },
   modalSubtitle: { fontSize: 12, color: C.textSecondary, marginTop: 2 },

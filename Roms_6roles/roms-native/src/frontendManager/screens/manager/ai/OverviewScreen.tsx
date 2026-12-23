@@ -77,7 +77,7 @@ function RevenueChart({
         ))}
         {[0, 1, 2, 3].map((n) => (
           <SvgText key={n} x={0} y={198 - n * 50} fill="#A0A5AF" fontSize={10}>
-            {n === 0 ? '₫0' : `₫${((historyMaximum * n) / 3).toFixed(0)}M`}
+            {n === 0 ? '$0' : `$${((historyMaximum * n) / 3).toFixed(0)}M`}
           </SvgText>
         ))}
         <Path d={`${predicted} L ${xFor(data.length - 1)} 196 L ${xFor(0)} 196 Z`} fill="#FF6B00" fillOpacity={0.055} />
@@ -113,10 +113,10 @@ function RevenueChart({
                 <G>
                   <Rect x={boxX} y={8} width={128} height={58} rx={8} fill="#111827" />
                   <SvgText x={centerX} y={24} fill="#FFFFFF" fontSize={9} textAnchor="middle" fontWeight="700">
-                    {point.day} · Actual ₫{point.actual.toFixed(1)}M
+                    {point.day} · Actual ${point.actual.toFixed(1)}M
                   </SvgText>
                   <SvgText x={centerX} y={38} fill="#FDBA74" fontSize={9} textAnchor="middle">
-                    Forecast ₫{point.forecast.toFixed(1)}M
+                    Forecast ${point.forecast.toFixed(1)}M
                   </SvgText>
                   <SvgText x={centerX} y={52} fill="#D1D5DB" fontSize={8} textAnchor="middle">
                     Variance {Number(variance) >= 0 ? '+' : ''}
@@ -153,8 +153,8 @@ export function OverviewScreen({
   const [pastWindow, setPastWindow] = useState<HistoricalWindow>('Last Week')
 
   const cards = [
-    { title: t.revenue, value: ['₫11.3M', '₫84.1M', '₫352.5M'][horizon], change: '+12.8%', note: t.revenueNote, icon: TrendingUp, color: colors.green, up: true },
-    { title: t.forecast, value: ['₫12.0M', '₫85.0M', '₫350.0M'][horizon], change: '+9.4%', note: t.forecastNote, icon: ArrowUpRight, color: colors.orange, up: true },
+    { title: t.revenue, value: ['$11.3M', '$84.1M', '$352.5M'][horizon], change: '+12.8%', note: t.revenueNote, icon: TrendingUp, color: colors.green, up: true },
+    { title: t.forecast, value: ['$12.0M', '$85.0M', '$350.0M'][horizon], change: '+9.4%', note: t.forecastNote, icon: ArrowUpRight, color: colors.orange, up: true },
     { title: t.margin, value: ['68.4%', '67.8%', '66.5%'][horizon], change: '+3.2%', note: t.marginNote, icon: UtensilsCrossed, color: colors.green, up: true },
     { title: t.alerts, value: ['03', '04', '06'][horizon], change: t.newAlerts, note: t.alertNote, icon: CircleAlert, color: colors.red, up: false },
   ]

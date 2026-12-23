@@ -267,9 +267,49 @@ export class AiService {
     } catch (error) {
       if (error instanceof ServiceUnavailableException) throw error;
       throw new ServiceUnavailableException(
-        'Unable to connect to Revenue Forecasting ML Service.',
+        this.formatMlServiceError(
+          error,
+          'Unable to connect to Revenue Forecasting ML Service',
+        ),
       );
     }
+  }
+
+  private formatMlServiceError(error: unknown, prefix: string): string {
+    if (error && typeof error === 'object') {
+      const errObj = error as {
+        code?: string;
+        message?: string;
+        name?: string;
+        response?: { status?: number; data?: { detail?: unknown; message?: unknown } };
+      };
+      const status = errObj.response?.status;
+      const detail =
+        typeof errObj.response?.data?.detail === 'string'
+          ? errObj.response.data.detail
+          : typeof errObj.response?.data?.message === 'string'
+            ? errObj.response.data.message
+            : undefined;
+      if (status) {
+        return detail
+          ? `${prefix} (ML HTTP ${status}: ${detail}).`
+          : `${prefix} (ML HTTP ${status}).`;
+      }
+      if (errObj.code === 'ECONNREFUSED' || errObj.code === 'ENOTFOUND') {
+        return `${prefix} (${errObj.code}: ML service is unreachable).`;
+      }
+      if (
+        errObj.code === 'ECONNABORTED' ||
+        errObj.code === 'ETIMEDOUT' ||
+        errObj.name === 'TimeoutError'
+      ) {
+        return `${prefix} (request to ML service timed out).`;
+      }
+      if (typeof errObj.message === 'string' && errObj.message.trim().length > 0) {
+        return `${prefix} (${errObj.message.trim()}).`;
+      }
+    }
+    return `${prefix}.`;
   }
 
   /**
@@ -397,7 +437,12 @@ export class AiService {
           };
         } catch (error) {
           if (error instanceof ServiceUnavailableException) throw error;
-          throw new ServiceUnavailableException(`Demand forecast unavailable for ${item.name}.`);
+          throw new ServiceUnavailableException(
+            this.formatMlServiceError(
+              error,
+              `Demand forecast unavailable for ${item.name}`,
+            ),
+          );
         }
       }),
     );

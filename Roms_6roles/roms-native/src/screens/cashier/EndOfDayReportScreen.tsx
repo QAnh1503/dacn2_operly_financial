@@ -29,6 +29,7 @@ import type { BillingHistoryItem } from '@/services/modules/billingService'
 
 import { useCashierLocale } from '@/contexts/CashierLocaleContext'
 import { ROUTES } from '@/constants/routes'
+import { formatCustomerUSD } from '@/utils/formatCustomerUSD'
 
 /* =========================================================
  * TYPES
@@ -92,8 +93,7 @@ const isSameDay = (first: Date, second: Date) =>
   first.getMonth() === second.getMonth() &&
   first.getDate() === second.getDate()
 
-const formatCurrency = (amount: number) =>
-  `${Math.round(amount).toLocaleString('vi-VN')} ₫`
+const formatCurrency = (amount: number) => formatCustomerUSD(amount)
 
 const formatDate = (date: Date, locale: string) =>
   date.toLocaleDateString(locale === 'vi' ? 'vi-VN' : 'en-US', {
@@ -272,7 +272,10 @@ export default function EndOfDayReportScreen({
   )
 
   useEffect(() => {
-    void loadHistory()
+    const id = setTimeout(() => {
+      void loadHistory()
+    }, 0)
+    return () => clearTimeout(id)
   }, [loadHistory])
 
   /* -------------------------------------------------------

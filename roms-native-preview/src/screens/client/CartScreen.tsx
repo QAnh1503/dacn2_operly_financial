@@ -134,12 +134,15 @@ export default function CartScreen() {
 
           <Text style={styles.headerTitle}>
             {isDineIn
-              ? t('Giỏ hàng gọi món tại bàn', 'Dine-In Cart')
-              : t('Giỏ hàng món ăn (Đặt trước)', 'Pre-Order Cart')}
+              // ? t('Giỏ hàng gọi món tại bàn', 'Dine-In Cart')
+              // : t('Giỏ hàng món ăn (Đặt trước)', 'Pre-Order Cart')
+              ? t('Giỏ hàng', 'Cart')
+              : t('Giỏ hàng', 'Cart')
+              }
           </Text>
         </View>
 
-        <Text style={styles.headerDescription}>
+        {/* <Text style={styles.headerDescription}>
           {isDineIn
             ? t(
                 'Các món sẽ được gửi trực tiếp đến Bếp để chế biến cho bàn của bạn.',
@@ -149,7 +152,7 @@ export default function CartScreen() {
                 'Các món bạn chọn sẽ được liên kết với đơn đặt bàn để nhà hàng chuẩn bị chu đáo trước.',
                 'Your selected dishes will be included with your table reservation.',
               )}
-        </Text>
+        </Text> */}
 
         {items.length > 0 && (
           <Pressable
@@ -168,7 +171,7 @@ export default function CartScreen() {
       </View>
 
       {/* PRE-ORDER NOTICE */}
-      {items.length > 0 && !isDineIn && (
+      {/* {items.length > 0 && !isDineIn && (
         <View style={styles.notice}>
           <Info size={20} color="#D97706" />
 
@@ -188,7 +191,7 @@ export default function CartScreen() {
             </Text>
           </View>
         </View>
-      )}
+      )} */}
 
       {/* EMPTY CART */}
       {items.length === 0 ? (
